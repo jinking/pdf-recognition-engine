@@ -41,7 +41,7 @@ src/pdf_recognition_engine/
 - 读取完整 JSONL（本次实测每页 1 行）。
 - `result.ocrResults[].prunedResult` → 行级 Region：`rec_texts[i]` / `rec_scores[i]` / `rec_polys[i]`（长度必须相等，否则 `alignment_status=unverified`）。
 - `result.layoutParsingResults[].prunedResult`（PP-StructureV3）→ `parsing_res_list` 块、`overall_ocr_res` 行、`formula_res_list` 公式。
-- `detection_score=null`、`score_status=not_provided`；实测无 `dt_scores`。
+- `detection_score=null`、`score_status=partially_available`（识别分存在、检测分缺失）；实测无 `dt_scores`。
 - `provider_config` 记录 `text_rec_score_thresh`、`text_det_params{box_thresh,thresh,limit_side_len,...}`、`model_settings`。
 - `dt_polys` 仅作为检测框保留，不生成识别行。
 - 页号由调用方传入。
@@ -103,7 +103,7 @@ output/doc_<sha256-prefix>/
 | 情况 | 行为 |
 |---|---|
 | 响应字段缺失/数组长度不一致 | 该 Region `alignment_status=unverified`，不生成 crop |
-| Paddle 无 `dt_scores` | `detection_score=null`，`score_status=not_provided` |
+| Paddle 无 `dt_scores` | `detection_score=null`，`score_status=partially_available` |
 | MinerU 无 `middle_json` | 正常走 CloudV4；不降级、不报错 |
 | MinerU 无识别分数 | `recognition_score=null`，按其他证据处理，不拒绝、不填 0 |
 | 表格样本缺失 | 表格能力标 `NOT_VERIFIED`，不对外声明 |

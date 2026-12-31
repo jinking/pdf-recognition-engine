@@ -15,6 +15,7 @@ V10_SCHEMA = ROOT / "schemas" / "document.schema.json"
 V11_SCHEMA = ROOT / "schemas" / "document.v1.1.schema.json"
 DOCS_V11_SCHEMA = ROOT / "docs" / "v1.1" / "schemas" / "document.schema.json"
 V10_SAMPLE = ROOT / "examples" / "document.sample.json"
+CORRECTION_SAMPLE = ROOT / "examples" / "correction_example.json"
 
 
 def test_both_schema_files_are_meta_valid_and_v11_copies_match() -> None:
@@ -39,6 +40,31 @@ def test_v10_sample_fails_v11_schema_only_on_schema_version() -> None:
     errors = list(validator.iter_errors(sample))
     assert len(errors) == 1
     assert list(errors[0].absolute_path) == ["schema_version"]
+
+
+def test_correction_design_package_sample_is_valid_under_v11() -> None:
+    sample = json.loads(CORRECTION_SAMPLE.read_text(encoding="utf-8"))
+
+    assert sample["schema_version"] == "1.1.0"
+    assert validate_document(sample) == []
+
+    blocks = sample["pages"][0]["blocks"]
+    # A missing confidence stays null and is never written as 0.
+    assert blocks[0]["confidence"] is None
+    # A table block keeps the cell geometry NOT_VERIFIED and claims no cells.
+    assert blocks[1]["type"] == "table"
+    assert blocks[1]["table"]["cell_geometry_status"] == "not_verified"
+    assert blocks[1]["table"]["cells"] == []
+    # The provider coordinate frame is preserved next to the unified bbox.
+    assert blocks[0]["provider_bbox"]["coordinate_system"] == "normalized_0_1000"
+    assert blocks[0]["source_region"]["provider_bbox"]["coordinate_system"] == "normalized_0_1000"
+    # The raw provider payload is referenced as an archived asset.
+    assert any(asset["type"] == "provider_raw_zip" for asset in sample["assets"])
+    # The provider internal score is kept as evidence and is not an OCR score.
+    attempt = sample["pages"][0]["processing_attempts"][0]
+    assert attempt["adapter"]["provider_internal_scores"]["model_json_score"]["status"] == "not_verified"
+    assert blocks[0]["recognition"]["recognition_score"] is None
+    assert blocks[0]["recognition"]["detection_score"] is None
 
 
 def test_validate_document_dispatches_on_schema_version() -> None:

@@ -3,7 +3,8 @@
 - 验收对象：V1.1 P1.1（原始证据层）→ P1.2（统一区域/坐标模型）→ P1.3（Paddle Adapter）→ P1.4（MinerU Adapter）→ P1.5（V1.1 Schema 与主链路接入）
 - 依据：`docs/v1.1/P0.1_TECHNICAL_CONTRACT_REVISION.md`、`audit/v1.1-p0/V1.1_PROVIDER_OUTPUT_AUDIT.md`、`docs/v1.1/06_TEST_ACCEPTANCE.md`
 - 实现说明：`docs/v1.1/P1.5_MAINLINE_INTEGRATION_NOTES.md`
-- 状态：已实现，待独立验收（未推送 GitHub、未合并 main）
+- 状态：已实现，待独立验收（未推送 GitHub、未合并 main；本轮整改分支 `remediation/p1.6-p1.8`，基线 commit `aa03393`）
+- 整改报告（P1.6–P1.8 与 P2 工程修复）：`docs/v1.1/P1.6_P1.8_REMEDIATION_REPORT.md`
 - 用法：逐条核对，在「验收」列勾选 `- [ ]` 并填写结论；任何红线项（§0）不通过即整体退回。
 
 ## 验收总览
@@ -20,7 +21,7 @@
 
 ## 0. 红线约束（任一项不满足即不通过）
 
-- [ ] **R-01 未推送 GitHub、未合并 main**：工作区未产生推送/合并动作，分支状态与验收前一致。
+- [ ] **R-01 未推送 GitHub、未合并 main**：工作区未产生推送/合并动作，分支状态与验收前一致。（本轮整改在 `remediation/p1.6-p1.8` 分支进行，`main` 与 `origin/main` 仍停在 `aa03393`）
 - [ ] **R-02 未覆盖用户未提交的修改**：仅新增/修改 P1.1–P1.5 范围内的文件；既有 V1.0 业务行为无退化。
 - [ ] **R-03 未修改生产 API / 未更换 Provider**：仍使用项目既有的 Paddle AI Studio jobs API v2 与 MinerU Cloud API v4。
 - [ ] **R-04 表格单元格定位保持 NOT_VERIFIED**：Paddle `table_res_list` / MinerU table 块均不生成 cell bbox，输出 `NOT_VERIFIED` 标记与警告，未宣称支持。
@@ -128,7 +129,7 @@ cd audit/v1.1-p0 && shasum -a 256 -c SHA256SUMS.txt
 - [ ] **D-10 ZIP 安全限制**：成员数 ≤2000、总解压 ≤512MiB、单文件 ≤128MiB、压缩率 ≤100；非法 ZIP 抛 `ProviderError`。
 - [ ] **D-11 `MinerUMiddleJsonAdapter`（可选，主链未启用）**：仅接受 `schema=docvortex.middle` + `schema_version=2.1`；block 级 `normalized_0_1`；`extensions.mineru_source_transforms` 矩阵逆变换；table 不声称单元格；非法/不支持 schema 抛错。
 - [ ] **D-12 V1.0 兼容**：`normalize_mineru_zip` 签名与返回不变。
-- [ ] **D-13 真实回放**：6 页 v2 逐页项数 == Region 数（24/9/18/18/21/7）；v1↔layout pt 交叉校验误差 ≤2pt；单页 PNG 上传页号正确（`test_real_provider_outputs.py::test_real_mineru_*`）。
+- [ ] **D-13 真实回放**：6 页 v2 逐页项数 == Region 数（24/9/18/18/21/7）；v1↔layout pt 交叉校验误差 ≤2pt（**点坐标单位**；归一化 0–1000 单位的容差为 ≤1，见 `06_TEST_ACCEPTANCE.md` §2 注）；单页 PNG 上传页号正确（`test_real_provider_outputs.py::test_real_mineru_*`）。
 
 ## 6. P1.5 V1.1 Schema 与主链路接入
 
@@ -167,11 +168,11 @@ cd audit/v1.1-p0 && shasum -a 256 -c SHA256SUMS.txt
 
 ## 9. 遗留风险与后续项（不阻塞本次验收，但需登记）
 
-- [ ] **G-01** `output.py` 默认输出 1.1.0 属对外契约变更，需在发布说明/README 中注明（当前仅在 P1.5 说明文档记录）。
-- [ ] **G-02** 当前 `main` 分支尚无任何提交（全部文件未跟踪）；验收通过后由项目负责人决定提交/分支策略。
+- [ ] **G-01** `output.py` 默认输出 1.1.0 属对外契约变更。该版本号现已由 `src/pdf_recognition_engine/version.py` 统一声明（`SCHEMA_VERSION`），并由 `tests/unit/test_version_contract.py` 守护；发布说明/README 的版本同步仍待补。
+- [ ] **G-02** 更正：`main` 并非「尚无任何提交」，当前为 3 个提交，`aa03393` 与 `origin/main` 同点。本轮整改在 `remediation/p1.6-p1.8` 分支进行，未推送、未合并 main；提交/合并策略由项目负责人决定。
 - [ ] **G-03** Paddle 真实端到端目前只验证到第 1 页 `parse_page`；6 页全链路真实运行待验收方在凭证可用时补跑。
 - [ ] **G-04** 表格单元格定位、有效含表格授权样本补测列入下一阶段（见 `06_TEST_ACCEPTANCE.md` §6）。
-- [ ] **G-05** 真实回放测试在缺少 `audit/v1.1-p0/page_manifest.json` 时自动 skip，CI 中需保证审计包随仓库保留。
+- [ ] **G-05** 真实回放测试在缺少 `audit/v1.1-p0/page_manifest.json` 时自动 skip。审计包按红线不入库（`.gitignore` 含 `/audit/`），CI 以 `tests/fixtures/providers/` 下的**脱敏 fixture 强制回放**为准（不得 skip）；私有审计回放为可选补充，不作为 CI 通过条件。
 
 ## 10. 验收签署
 

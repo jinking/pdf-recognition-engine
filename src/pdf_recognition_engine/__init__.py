@@ -1,3 +1,20 @@
-"""PDF Recognition Engine V1.0."""
+"""PDF Recognition Engine - page-aware local-first PDF and image recognition."""
 
-__version__ = "1.0.0"
+from __future__ import annotations
+
+from .version import (
+    ADAPTER_VERSIONS,
+    ENGINE_VERSION,
+    MANIFEST_VERSION,
+    SCHEMA_VERSION,
+)
+
+__version__ = ENGINE_VERSION
+
+__all__ = [
+    "ADAPTER_VERSIONS",
+    "ENGINE_VERSION",
+    "MANIFEST_VERSION",
+    "SCHEMA_VERSION",
+    "__version__",
+]

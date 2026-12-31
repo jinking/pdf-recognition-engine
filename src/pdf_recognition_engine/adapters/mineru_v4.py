@@ -30,6 +30,7 @@ from typing import Any
 from ..providers.base import ProviderError
 from ..regions import coords
 from ..regions.models import AdapterResult, PageContext, TextRegion, provider_bbox_dict
+from ..version import MINERU_CLOUD_ADAPTER_VERSION
 from .markdown_blocks import markdown_blocks
 
 _PIXEL = "pixel_top_left"
@@ -74,7 +75,7 @@ _MISC_TYPES = {"footnote", "stamp", "handwriting"}
 
 class MinerUCloudV4Adapter:
     adapter_name = "mineru_cloud_v4"
-    adapter_version = "1.0.0"
+    adapter_version = MINERU_CLOUD_ADAPTER_VERSION
 
     def __init__(self, provider_name: str = "mineru"):
         self.provider_name = provider_name
@@ -107,6 +108,7 @@ class _MinerUV4Parser:
         self.markdown_seq = 0
         self.page_number_source = "caller_assigned"
         self.content_list_source: str | None = None
+        self.geometry_conflict = False
 
     # ------------------------------------------------------------------ parse
     def parse(self, raw_payload: bytes) -> None:
@@ -264,9 +266,14 @@ class _MinerUV4Parser:
             selected = sizes[0]
         if selected:
             self.page_width_pt, self.page_height_pt = selected
-            if abs(selected[0] - self.context.page_width_pt) > 1.0:
+            width_delta = abs(selected[0] - self.context.page_width_pt)
+            height_delta = abs(selected[1] - self.context.page_height_pt)
+            if width_delta > 1.0 or height_delta > 1.0:
+                self.geometry_conflict = True
                 self.warnings.append(
-                    "MinerU layout.json page_size differs from the rendered page size"
+                    "MinerU layout.json page_size differs from the rendered page size "
+                    f"(width delta {width_delta:.2f}pt, height delta {height_delta:.2f}pt); "
+                    "provider coordinates are not mapped to the local page"
                 )
         self.config["page_width_pt"] = self.page_width_pt
         self.config["page_height_pt"] = self.page_height_pt
@@ -370,6 +377,21 @@ class _MinerUV4Parser:
         page_number = self.context.page_number
         raw_bbox = item.get("bbox") or item.get("box")
         box = coords.parse_xyxy(raw_bbox) if isinstance(raw_bbox, (list, tuple)) else None
+        coordinate_problem: str | None = None
+        if box is None:
+            if isinstance(raw_bbox, (list, tuple)):
+                coordinate_problem = "coordinate_invalid"
+        elif not coords.box_within_bounds(box, 1000.0, 1000.0):
+            coordinate_problem = "coordinate_out_of_bounds"
+        elif self.geometry_conflict:
+            coordinate_problem = "page_geometry_mismatch"
+        if coordinate_problem:
+            box = None
+            self.warnings.append(
+                "MinerU content list coordinate rejected: "
+                + coordinate_problem
+                + f" ({source_prefix}.bbox)"
+            )
         provider_bbox = None
         if isinstance(raw_bbox, (list, tuple)):
             provider_bbox = provider_bbox_dict(

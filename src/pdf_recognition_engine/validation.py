@@ -8,11 +8,13 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from .version import SCHEMA_VERSION
+
 SCHEMA_FILES = {
     "1.0.0": "document.schema.json",
     "1.1.0": "document.v1.1.schema.json",
 }
-DEFAULT_SCHEMA_VERSION = "1.1.0"
+DEFAULT_SCHEMA_VERSION = SCHEMA_VERSION
 
 
 def _schema_filename(schema_version: str) -> str:

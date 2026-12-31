@@ -20,6 +20,7 @@ from typing import Any
 from ..providers.base import ProviderError
 from ..regions import coords
 from ..regions.models import AdapterResult, PageContext, TextRegion, provider_bbox_dict
+from ..version import MINERU_MIDDLE_ADAPTER_VERSION
 from .mineru_v4 import _block_type, _item_level
 
 _PIXEL = "pixel_top_left"
@@ -32,7 +33,7 @@ _SUPPORTED_SCHEMA_VERSION = "2.1"
 
 class MinerUMiddleJsonAdapter:
     adapter_name = "mineru_middle_json"
-    adapter_version = "1.0.0"
+    adapter_version = MINERU_MIDDLE_ADAPTER_VERSION
 
     def __init__(self, provider_name: str = "mineru") -> None:
         self.provider_name = provider_name

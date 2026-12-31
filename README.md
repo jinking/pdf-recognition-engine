@@ -13,6 +13,24 @@ V1.1 在 V1.0 链路上补齐 Provider 原始证据、统一坐标模型与版�
 - **V1.1 Schema 与主链路**：输出 `schema_version` 为 `1.1.0`（`schemas/document.v1.1.schema.json`），页面记录新增 `render_dpi` / `source_page_asset_id` / `ocr_input_asset_id`，块记录新增 `recognition` / `provider_bbox` / `source_fields` / `alignment_status`；`pdf-engine validate` 按 `schema_version` 自动选择 V1.0 或 V1.1 Schema，V1.0 文档仍可读取。
 - **保持 NOT_VERIFIED**：Paddle 与 MinerU 的表格单元格定位、MinerU `*_model.json.score` 语义均未获验证，当前只保留块级 bbox 并输出警告，不生成单元格坐标。
 
+## P1.6–P1.8 专项整改
+
+- **坐标可信度（P1.6）**：Paddle 像素坐标与 MinerU `normalized_0_1000` 坐标必须落在有效范围内且为有限数值、矩形具有正面积，否则该 Region 记 `bbox=null` + `alignment_status=unverified` 并保留原始 `provider_bbox`，**不做静默裁剪**。MinerU `layout.json` 的页宽与页高同时与本地渲染页比对，偏差 >1pt 即判定几何冲突。
+- **数据完整性（P1.7）**：Provider 内部分数与 Adapter 诊断（`provider_internal_scores`、`adapter_extra`）沿 AdapterResult → ProviderResult → `processing_attempts[].adapter` → `document.json` 完整传递，且与 OCR 分数严格隔离；原始响应资产按处理过程累计归档，`provider/index.json` 与磁盘文件在运行结束时做唯一性 / 存在性 / 大小 / SHA-256 一致性校验。
+- **独立验收（P1.8）**：`tests/fixtures/providers/` 提供由真实审计响应**脱敏变换**而来的强制回放 Fixture（含 SHA-256 登记，测试不 skip）；`tests/unit/test_real_provider_outputs.py` 是可选的私有审计回放，缺少审计包时自动 skip；`.github/workflows/ci.yml` 在干净环境执行 Ruff、全量测试、Fixture 回放、Schema 校验与构建，全程不调用付费 API。
+
+整改与验收明细见 [`docs/v1.1/P1.6_P1.8_REMEDIATION_REPORT.md`](docs/v1.1/P1.6_P1.8_REMEDIATION_REPORT.md)，Fixture 出处见 [`tests/fixtures/providers/PROVENANCE.md`](tests/fixtures/providers/PROVENANCE.md)。
+
+## 版本
+
+三个版本轴彼此独立，统一声明在 `src/pdf_recognition_engine/version.py`，由 `tests/unit/test_version_contract.py` 守护：
+
+| 版本轴 | 当前值 | 含义 |
+|---|---|---|
+| Engine Version | 1.1.0 | 安装的引擎包版本 |
+| Schema Version | 1.1.0 | 新产出 `document.json` 的契约版本（V1.0 文档仍可读取） |
+| Adapter Version | 1.1.0 / 1.0.0 | 各 Adapter 的解析契约版本；可选的 `mineru_middle_json` 未启用，契约未变，仍为 1.0.0 |
+
 实现说明见 [`docs/v1.1/P1.5_MAINLINE_INTEGRATION_NOTES.md`](docs/v1.1/P1.5_MAINLINE_INTEGRATION_NOTES.md)，验收清单见 [`docs/v1.1/P1_ACCEPTANCE_CHECKLIST.md`](docs/v1.1/P1_ACCEPTANCE_CHECKLIST.md)。P0 真实 Provider 输出审计文档为 `audit/v1.1-p0/V1.1_PROVIDER_OUTPUT_AUDIT.md`（真实响应与页面图体积较大，未随仓库分发）。
 
 ## 安装
@@ -74,12 +92,20 @@ output/doc_<sha256-prefix>/
 
 按用户最新范围处理 10 份样本：原清单前 9 份，加上用户补充的扫描件。汇总报告位于 `benchmark-results/p7-limited-10/report.json`。本机样本清单与逐文件输出是私有数据，已加入 `.gitignore`；无人工标准答案时准确率不计算。历史 20 份尝试、当前 10 份汇总与阻塞项见 [`docs/benchmark-20-evidence.md`](docs/benchmark-20-evidence.md)。
 
+## OCR 测试基准（OCR_Test_Set_V1）
+
+固定的 10 份 OCR 测试样本集用于比较不同引擎的识别质量：`OCR_Test_Set_V1.zip`（含 samples/、ground_truth/、raw_sources/、metadata/、reports/ 与可复现的下载/构建/校验脚本）。样本 01 是本机个人扫描件，规则要求仅限本地测试环境使用，因此不在 ZIP 内分发，包内提供重建脚本与来源说明（`REGENERATE_LOCAL_SAMPLES.md`）；本地构建树保留完整 10 份。Ground Truth 全部来自数据集官方标注或 PDF 自身文字层，未使用任何 OCR 引擎输出充当参考答案；缺失字段按 unavailable / partial 标记。构建与许可结论见包内 `reports/SAMPLE_AUDIT.md`、`GROUND_TRUTH_AUDIT.md`、`LICENSE_AUDIT.md` 与 `ACCEPTANCE_CRITERIA.md`。
+
 ## 验收命令
 
 ```bash
-uv run --offline --python 3.12 pytest tests/unit -q
 uv run --offline --python 3.12 ruff check src tests
+uv run --offline --python 3.12 pytest -q
+uv run --offline --python 3.12 pytest tests/unit -q
+uv run --offline --python 3.12 pytest -q tests/unit/test_provider_fixtures.py tests/integration
 uv build --offline
 ```
+
+强制 Fixture 回放（`tests/unit/test_provider_fixtures.py`）与端到端离线测试（`tests/integration/`）**不得 skip**，它们在干净克隆中即可复现真实响应结构的解析结果。
 
 P0–P8 的详细边界以 `docs/` 下锁定任务书为准。PaddleOCR 和 MinerU 的 6 页真实调用已验证；当前 10 份盲测有 3 页为 partial，且缺人工标准答案、账号计费和远端数据策略确认，不能宣称 V1.0 全部验收通过。

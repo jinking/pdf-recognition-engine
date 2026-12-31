@@ -9,7 +9,7 @@
 ### Paddle AI Studio jobs API v2
 - 保存完整 JSONL 原始字节，断言落盘文件 SHA-256 == `response_sha256` 且文件存在于 `provider/paddleocr/`。
 - 断言每行 `result.ocrResults[0].prunedResult` 中 `rec_texts/rec_scores/rec_polys` 三数组长度相等（本样本 6/6 页通过）；长度不等时 Adapter 必须输出 `alignment_status=unverified`。
-- 断言 `detection_score is None` 且 `score_status == "not_provided"`（响应无 `dt_scores` 时）。
+- 断言 `detection_score is None` 且 `score_status == "partially_available"`（响应无 `dt_scores` 时：识别分存在、检测分缺失）。MinerU 无任何识别分时为 `not_provided`，两者不得混用；派生规则见 `regions/models.py::derive_score_status`。
 - 断言 `text_rec_score_thresh`、`text_det_params`、`model_settings` 进入 `provider_config` 且与响应一致。
 - 断言 `rec_polys` 坐标范围落在 `dataInfo.width/height` 内；覆盖测试：越界/NaN/反向矩形被拒绝。
 - PP-StructureV3：断言 `parsing_res_list[].block_bbox` 生成 block 级 Region（`granularity=block`），`overall_ocr_res` 生成行级 Region，`formula_res_list` 生成公式 Region；断言 `layout_det_res.boxes[].score` **不出现在** `recognition_score`/`detection_score`。
@@ -33,12 +33,14 @@
 | Paddle rec_polys 叠加渲染页（6 页） | 行框与文字行对齐；坐标范围 0..1653/0..2509 |
 | Paddle dataInfo vs 渲染像素 | 6/6 页相等 |
 | MinerU content_list 0–1000 叠加渲染页（6 页） | 块框对齐；`px = v/1000 × render_px` |
-| MinerU 0–1000 ↔ layout pt | `layout pt × 1000/page_size` 与 content_list 误差 ≤1（本次实测 `[197,82,874,107]` vs `[196,81,873,107]`） |
+| MinerU 0–1000 ↔ layout pt | `layout pt × 1000/page_size` 与 content_list 误差 ≤1（归一化 0–1000 单位；本次实测 `[197,82,874,107]` vs `[196,81,873,107]`） |
 | MinerU layout.json 无 source transform | 直接使用 pt 坐标换算 |
 | MinerU model.json 0–1 | 只归档，不生成 crop |
 | 不同坐标帧合并 | 抛出/标记 `coordinate_unverified`，不合并 |
 | 越界、缺失、NaN、反向矩形 | 拒绝该 Region |
 | Paddle 若启用矫正 | 无逆变换时 crop 帧为 `rectified_page`，不得声称 source_page |
+
+> 容差单位说明：三处阈值不可互相替换。上表「误差 ≤1」是**归一化 0–1000 坐标单位**；`P1_ACCEPTANCE_CHECKLIST.md` D-13 的「≤2pt」是**点（pt）坐标单位**；页面尺寸一致性容差为 **≤1pt**（`regions/coords.py::verify_page_geometry`、`adapters/mineru_v4.py` 的 `geometry_conflict` 判定）。
 
 ## 3. Schema 兼容测试
 

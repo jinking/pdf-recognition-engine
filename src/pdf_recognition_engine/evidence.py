@@ -110,6 +110,69 @@ def archive_provider_payload(
     return asset, warnings
 
 
+def load_provider_index(document_dir: Path | None) -> list[dict[str, Any]]:
+    """Return every raw provider payload archived for this document.
+
+    The index is the process level registry of provider evidence: it keeps
+    entries for successful, partial, failed and escalated attempts alike, so a
+    payload is never lost when a later provider supersedes an earlier one.
+    """
+
+    if document_dir is None:
+        return []
+    index_path = Path(document_dir) / PROVIDER_ARCHIVE_DIRNAME / PROVIDER_INDEX_FILENAME
+    entries, _ = _load_provider_index(index_path)
+    return entries
+
+
+def verify_asset_consistency(
+    document_dir: Path | None, assets: list[dict[str, Any]]
+) -> list[str]:
+    """Cross-check document assets, the provider index and the files on disk.
+
+    Returns one message per inconsistency.  An empty list means the asset
+    chain is complete and consistent.
+    """
+
+    problems: list[str] = []
+    if document_dir is None:
+        return problems
+    root = Path(document_dir)
+    seen_ids: set[str] = set()
+    index_entries = {
+        str(entry.get("asset_id")): entry for entry in load_provider_index(root)
+    }
+    for asset in assets:
+        asset_id = str(asset.get("asset_id") or "")
+        path_value = str(asset.get("path") or "")
+        if not asset_id or not path_value:
+            problems.append("asset record is missing asset_id or path")
+            continue
+        if asset_id in seen_ids:
+            problems.append(f"duplicate asset_id: {asset_id}")
+        seen_ids.add(asset_id)
+        relative = Path(path_value)
+        if relative.is_absolute() or ".." in relative.parts:
+            problems.append(f"asset path escapes the document directory: {path_value}")
+            continue
+        target = root / relative
+        if not target.is_file():
+            problems.append(f"asset file is missing: {path_value}")
+            continue
+        digest = asset.get("sha256")
+        if digest and sha256_file(target) != digest:
+            problems.append(f"asset sha256 does not match the file on disk: {path_value}")
+        size = asset.get("bytes")
+        if size is not None and target.stat().st_size != int(size):
+            problems.append(f"asset byte size does not match the file on disk: {path_value}")
+    for asset_id in index_entries:
+        if asset_id not in seen_ids:
+            problems.append(
+                f"archived provider payload is missing from the document assets: {asset_id}"
+            )
+    return problems
+
+
 def _timestamp() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 

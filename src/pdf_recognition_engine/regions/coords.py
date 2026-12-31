@@ -79,6 +79,47 @@ def parse_polygon(raw: Any) -> list[list[float]] | None:
     return points
 
 
+def box_within_bounds(box: list[float], width: float, height: float) -> bool:
+    """Return True when every coordinate lies inside the declared image size."""
+
+    if width <= 0 or height <= 0:
+        return False
+    return (
+        0.0 <= box[0] <= width
+        and 0.0 <= box[1] <= height
+        and 0.0 <= box[2] <= width
+        and 0.0 <= box[3] <= height
+    )
+
+
+def polygon_within_bounds(points: list[list[float]], width: float, height: float) -> bool:
+    """Return True when every polygon vertex lies inside the declared image size."""
+
+    if width <= 0 or height <= 0 or not points:
+        return False
+    return all(
+        0.0 <= point[0] <= width and 0.0 <= point[1] <= height for point in points
+    )
+
+
+def parse_xyxy_within(raw: Any, width: float, height: float) -> list[float] | None:
+    """Return a structurally valid box that also lies inside the image bounds."""
+
+    box = parse_xyxy(raw)
+    if box is None or not box_within_bounds(box, width, height):
+        return None
+    return box
+
+
+def parse_polygon_within(raw: Any, width: float, height: float) -> list[list[float]] | None:
+    """Return a structurally valid polygon that also lies inside the image bounds."""
+
+    points = parse_polygon(raw)
+    if points is None or not polygon_within_bounds(points, width, height):
+        return None
+    return points
+
+
 def polygon_to_xyxy(points: list[list[float]]) -> list[float]:
     xs = [point[0] for point in points]
     ys = [point[1] for point in points]
@@ -183,8 +224,13 @@ def pixel_box_to_page_points(
     page_width: float,
     page_height: float,
     rotation: int = 0,
+    clamp: bool = False,
 ) -> list[float] | None:
-    """Convert a pixel xyxy box into page points (V1.0 block bbox semantics)."""
+    """Convert a pixel xyxy box into page points (V1.0 block bbox semantics).
+
+    Out-of-page boxes are refused instead of being clamped: a clipped box
+    would look like a verified coordinate that the provider never produced.
+    """
 
     if rotation in {90, 270}:
         visible_width, visible_height = page_height, page_width
@@ -204,11 +250,21 @@ def pixel_box_to_page_points(
         _inverse_rotate_point(x, y, page_width, page_height, rotation)
         for x, y in visible_points
     ]
+    if clamp:
+        original_points = [
+            (min(max(x, 0.0), page_width), min(max(y, 0.0), page_height))
+            for x, y in original_points
+        ]
+    elif any(
+        x < 0.0 or x > page_width or y < 0.0 or y > page_height
+        for x, y in original_points
+    ):
+        return None
     mapped = [
-        max(0.0, min(point[0] for point in original_points)),
-        max(0.0, min(point[1] for point in original_points)),
-        min(page_width, max(point[0] for point in original_points)),
-        min(page_height, max(point[1] for point in original_points)),
+        min(point[0] for point in original_points),
+        min(point[1] for point in original_points),
+        max(point[0] for point in original_points),
+        max(point[1] for point in original_points),
     ]
     if mapped[2] <= mapped[0] or mapped[3] <= mapped[1]:
         return None
@@ -284,6 +340,28 @@ def validate_bbox_dict(bbox: Any) -> list[str]:
     return problems
 
 
+def expected_render_pixels(context: PageContext) -> tuple[float, float] | None:
+    """Return the render pixel size implied by the page geometry and DPI.
+
+    A 90 or 270 degree page rotation swaps the rendered width and height.
+    """
+
+    dpi = context.render_dpi or context.effective_dpi
+    if not dpi or dpi <= 0:
+        return None
+    if context.page_width_pt <= 0 or context.page_height_pt <= 0:
+        return None
+    if context.rotation in {90, 270}:
+        return (
+            context.page_height_pt * dpi / 72.0,
+            context.page_width_pt * dpi / 72.0,
+        )
+    return (
+        context.page_width_pt * dpi / 72.0,
+        context.page_height_pt * dpi / 72.0,
+    )
+
+
 def verify_page_geometry(context: PageContext) -> list[str]:
     """Cross-check declared page geometry and report inconsistencies."""
 
@@ -292,11 +370,18 @@ def verify_page_geometry(context: PageContext) -> list[str]:
         warnings.append("Page geometry is missing a positive pdf point size")
     if context.pixel_width <= 0 or context.pixel_height <= 0:
         warnings.append("Page geometry has no positive render pixel size")
-    if context.page_width_pt > 0 and context.render_dpi:
-        implied = context.pixel_width / context.page_width_pt * 72.0
-        if abs(implied - context.render_dpi) / context.render_dpi > 0.02:
+    expected = expected_render_pixels(context)
+    if expected is not None:
+        implied_width = context.pixel_width / expected[0] * 72.0
+        implied_height = context.pixel_height / expected[1] * 72.0
+        dpi = context.render_dpi or context.effective_dpi or 1.0
+        if abs(implied_width - dpi) / dpi > 0.02:
             warnings.append(
                 "Render pixel width does not match page size at the configured render DPI"
+            )
+        if abs(implied_height - dpi) / dpi > 0.02:
+            warnings.append(
+                "Render pixel height does not match page size at the configured render DPI"
             )
     if context.ocr_input_width and context.ocr_input_height:
         if (context.ocr_input_width, context.ocr_input_height) != (

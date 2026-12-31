@@ -1,0 +1,57 @@
+{
+  "fixture_version": "1.0.0",
+  "source": "P0 audit package audit/v1.1-p0 (local, never committed)",
+  "classification": "desensitised real provider responses",
+  "not_a_real_response": "these fixtures are transformed copies; the original audit package remains the only unmodified provider evidence",
+  "fixtures": [
+    {
+      "file": "paddle_jobs_v2_ocrv6.jsonl",
+      "source": "paddle_p0001_ocrv6.jsonl",
+      "provider": "paddleocr",
+      "api_version": "api/v2",
+      "desensitisation": "text, signed URLs, log id replaced; coordinates and scores kept",
+      "sha256": "02b9f7416e7c3a68577c97bc27f2e376825874dbe225c36fb3c5dec2ce79978c",
+      "bytes": 7727
+    },
+    {
+      "file": "paddle_jobs_v2_structurev3.jsonl",
+      "source": "paddle_p0001_structurev3.jsonl",
+      "provider": "paddleocr",
+      "api_version": "api/v2",
+      "desensitisation": "text, signed URLs, log id replaced; coordinates and scores kept",
+      "sha256": "c7fd2ce1c3986079cf5c2fc92b0783d1a89f57b67838d7140b4c056dd6274806",
+      "bytes": 35944
+    },
+    {
+      "file": "mineru_cloud_v4_page1.zip",
+      "source": "mineru_pdf6p.zip",
+      "provider": "mineru",
+      "api_version": "api/v4",
+      "desensitisation": "text, formulas, image paths and origin pdf replaced; page geometry, model scores and structure kept",
+      "members": [
+        "7f164e78-d377-4c05-876a-24e5c6a9dae2_content_list_v2.json",
+        "7f164e78-d377-4c05-876a-24e5c6a9dae2_model.json",
+        "full.md",
+        "7f164e78-d377-4c05-876a-24e5c6a9dae2_content_list.json",
+        "layout.json",
+        "images/synthetic-figure-13.jpg",
+        "images/synthetic-figure-10.jpg",
+        "images/synthetic-figure-9.jpg",
+        "images/synthetic-figure-1.jpg",
+        "images/synthetic-figure-3.jpg",
+        "images/synthetic-figure-14.jpg",
+        "images/synthetic-figure-0.jpg",
+        "images/synthetic-figure-11.jpg",
+        "images/synthetic-figure-4.jpg",
+        "images/synthetic-figure-12.jpg",
+        "images/synthetic-figure-5.jpg",
+        "images/synthetic-figure-2.jpg",
+        "images/synthetic-figure-7.jpg",
+        "images/synthetic-figure-8.jpg",
+        "images/synthetic-figure-6.jpg"
+      ],
+      "sha256": "07ca46da24c0d389123489210ab37a7932a57629f9ec6839ff9962032f1bf98d",
+      "bytes": 6667
+    }
+  ]
+}

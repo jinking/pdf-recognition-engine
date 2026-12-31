@@ -135,6 +135,30 @@ def provider_bbox_dict(
     return payload
 
 
+def derive_score_status(
+    recognition_score: float | None, detection_score: float | None
+) -> str:
+    """Derive the controlled score_status value from the scores that exist.
+
+    The rule is the same for every provider:
+
+    * both scores present -> "available";
+    * exactly one of them present -> "partially_available";
+    * no score at all -> "not_provided".
+
+    A missing score is never written as 0 and never invented from a provider
+    internal score.  PaddleOCR returns recognition scores but no detection
+    scores, so its text lines are "partially_available"; MinerU returns no
+    scores at all, so its blocks are "not_provided".
+    """
+
+    if recognition_score is not None and detection_score is not None:
+        return "available"
+    if recognition_score is not None or detection_score is not None:
+        return "partially_available"
+    return "not_provided"
+
+
 @dataclass
 class TextRegion:
     """Provider-neutral text region with raw and unified coordinates."""
@@ -159,6 +183,13 @@ class TextRegion:
     source_asset_id: str | None = None
     provider_payload_asset_id: str | None = None
     alignment_status: str = "not_applicable"
+
+    def __post_init__(self) -> None:
+        if self.score_status not in SCORE_STATUSES:
+            raise ValueError(
+                f"unsupported score_status {self.score_status!r}; "
+                f"expected one of {', '.join(SCORE_STATUSES)}"
+            )
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -234,6 +265,8 @@ class AdapterResult:
             "raw_text_available": self.raw_text is not None,
             "region_count": len(self.regions),
             "provider_config": self.provider_config,
+            "provider_internal_scores": self.provider_internal_scores,
+            "adapter_extra": dict(self.extra),
         }
 
 
