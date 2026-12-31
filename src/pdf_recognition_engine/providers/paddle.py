@@ -17,7 +17,12 @@ from ..adapters.base import page_context_from_input
 from ..adapters.paddle_v2 import PaddleAIStudioJobsV2Adapter
 from ..config import ConfigurationError, Settings
 from ..evidence import archive_provider_payload
-from ..net_safety import UnsafeProviderURL, read_limited_response, request_public_https
+from ..net_safety import (
+    UnsafeProviderURL,
+    read_limited_response,
+    request_public_https,
+    safe_url_path_segment,
+)
 from ..rate_limit import request_gate
 from ..utils import atomic_write, sha256_bytes
 from .base import PageInput, ProviderCapabilities, ProviderError, ProviderResult
@@ -54,27 +59,7 @@ class PaddleOCRProvider:
         model, optional_payload = self._task_settings(task_type)
         headers = {"Authorization": f"{self.settings.paddle_auth_scheme} {self.settings.paddle_access_token}"}
         payload = {"model": model, "optionalPayload": json.dumps(optional_payload, separators=(",", ":"))}
-        try:
-            with page.image_path.open("rb") as file_handle:
-                with request_gate(
-                    self.provider_name,
-                    self.settings.min_request_interval_seconds,
-                    self.settings.max_provider_concurrency,
-                ).request():
-                    response = requests.post(
-                        self.settings.paddle_job_url,
-                        headers=headers,
-                        data=payload,
-                        files={"file": (page.image_path.name, file_handle, "image/png")},
-                        timeout=self.settings.request_timeout,
-                        allow_redirects=False,
-                        stream=True,
-                    )
-        except requests.Timeout as exc:
-            raise ProviderError(self.provider_name, "submission_ambiguous", "PaddleOCR submission outcome is unknown; automatic resubmission was stopped") from exc
-        except requests.RequestException as exc:
-            raise ProviderError(self.provider_name, "submission_ambiguous", "PaddleOCR submission outcome is unknown; automatic resubmission was stopped") from exc
-        body = _decode_response(response, self.provider_name, retryable=False)
+        body = self._submit_job(page, headers, payload)
         data = body.get("data") or {}
         job_id = data.get("jobId") or data.get("job_id")
         if not job_id:
@@ -108,9 +93,16 @@ class PaddleOCRProvider:
             payload_asset_id=raw_asset["asset_id"] if raw_asset is not None else None,
             asset_path_map=asset_path_map,
         )
-        adapter_result = PaddleAIStudioJobsV2Adapter(provider_name=self.provider_name).parse(
-            jsonl_bytes, context
-        )
+        try:
+            adapter_result = PaddleAIStudioJobsV2Adapter(provider_name=self.provider_name).parse(
+                jsonl_bytes, context
+            )
+        except ProviderError as exc:
+            if raw_asset is not None:
+                exc.attach_raw_payload(
+                    raw_asset.get("asset_id"), raw_asset.get("sha256"), raw_asset.get("bytes")
+                )
+            raise
         adapter_result.raw_payload_sha256 = raw_hash
         adapter_result.raw_payload_bytes = len(jsonl_bytes)
         result_blocks = adapter_result.blocks
@@ -128,7 +120,48 @@ class PaddleOCRProvider:
             assets=assets,
             regions=[region.to_dict() for region in adapter_result.regions],
             adapter_metadata=adapter_result.to_metadata(),
+            provider_internal_scores=adapter_result.provider_internal_scores,
+            adapter_extra=dict(adapter_result.extra),
         )
+
+    def _submit_job(
+        self, page: PageInput, headers: dict[str, str], payload: dict[str, str]
+    ) -> dict[str, Any]:
+        """Submit the page image through the unified network safety policy.
+
+        Every outbound provider request has to pass the same DNS, address and
+        redirect checks.  Submitting a job used to bypass them, which left the
+        job endpoint free to be redirected at an internal address.
+        """
+
+        try:
+            with page.image_path.open("rb") as file_handle:
+                with request_gate(
+                    self.provider_name,
+                    self.settings.min_request_interval_seconds,
+                    self.settings.max_provider_concurrency,
+                ).request():
+                    response = request_public_https(
+                        "POST",
+                        self.settings.paddle_job_url,
+                        headers=headers,
+                        data=payload,
+                        files={"file": (page.image_path.name, file_handle, "image/png")},
+                        timeout=self.settings.request_timeout,
+                        blocked_networks=self.settings.blocked_provider_ip_networks,
+                        allowed_networks=self.settings.allowed_provider_ip_networks,
+                    )
+        except UnsafeProviderURL as exc:
+            raise ProviderError(
+                self.provider_name,
+                "unsafe_provider_url",
+                "PaddleOCR job endpoint failed the network safety policy",
+            ) from exc
+        except requests.Timeout as exc:
+            raise ProviderError(self.provider_name, "submission_ambiguous", "PaddleOCR submission outcome is unknown; automatic resubmission was stopped") from exc
+        except requests.RequestException as exc:
+            raise ProviderError(self.provider_name, "submission_ambiguous", "PaddleOCR submission outcome is unknown; automatic resubmission was stopped") from exc
+        return _decode_response(response, self.provider_name, retryable=False)
 
     def _download_images(
         self, links: list[tuple[str, str]], page: PageInput
@@ -245,6 +278,15 @@ class PaddleOCRProvider:
         raise ProviderError(self.provider_name, "unsupported_task_type", "Unsupported PaddleOCR task type")
 
     def _poll_result_url(self, job_id: str, headers: dict[str, str]) -> str:
+        try:
+            job_segment = safe_url_path_segment(job_id, name="job id")
+        except UnsafeProviderURL as exc:
+            raise ProviderError(
+                self.provider_name,
+                "invalid_job_id",
+                "PaddleOCR returned a job id that cannot be used as a URL path segment",
+            ) from exc
+        poll_url = f"{self.settings.paddle_job_url.rstrip('/')}/{job_segment}"
         deadline = time.monotonic() + self.settings.poll_timeout
         while time.monotonic() < deadline:
             try:
@@ -253,13 +295,20 @@ class PaddleOCRProvider:
                     self.settings.min_request_interval_seconds,
                     self.settings.max_provider_concurrency,
                 ).request():
-                    response = requests.get(
-                        f"{self.settings.paddle_job_url.rstrip('/')}/{job_id}",
+                    response = request_public_https(
+                        "GET",
+                        poll_url,
                         headers=headers,
                         timeout=self.settings.request_timeout,
-                        allow_redirects=False,
-                        stream=True,
+                        blocked_networks=self.settings.blocked_provider_ip_networks,
+                        allowed_networks=self.settings.allowed_provider_ip_networks,
                     )
+            except UnsafeProviderURL as exc:
+                raise ProviderError(
+                    self.provider_name,
+                    "unsafe_provider_url",
+                    "PaddleOCR job endpoint failed the network safety policy",
+                ) from exc
             except requests.Timeout:
                 time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
                 continue

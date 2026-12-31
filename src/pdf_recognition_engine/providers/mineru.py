@@ -17,7 +17,12 @@ from ..adapters.base import page_context_from_input
 from ..adapters.mineru_v4 import MinerUCloudV4Adapter
 from ..config import ConfigurationError, Settings
 from ..evidence import archive_provider_payload
-from ..net_safety import UnsafeProviderURL, read_limited_response, request_public_https
+from ..net_safety import (
+    UnsafeProviderURL,
+    read_limited_response,
+    request_public_https,
+    safe_url_path_segment,
+)
 from ..rate_limit import request_gate
 from ..utils import atomic_write
 from .base import PageInput, ProviderCapabilities, ProviderError, ProviderResult
@@ -106,7 +111,14 @@ class MinerUProvider:
             payload_asset_id=raw_asset["asset_id"] if raw_asset is not None else None,
             asset_path_map=asset_path_map,
         )
-        adapter_result = MinerUCloudV4Adapter().parse(zip_bytes, context)
+        try:
+            adapter_result = MinerUCloudV4Adapter().parse(zip_bytes, context)
+        except ProviderError as exc:
+            if raw_asset is not None:
+                exc.attach_raw_payload(
+                    raw_asset.get("asset_id"), raw_asset.get("sha256"), raw_asset.get("bytes")
+                )
+            raise
         zip_hash = hashlib.sha256(zip_bytes).hexdigest()
         adapter_result.raw_payload_sha256 = zip_hash
         adapter_result.raw_payload_bytes = len(zip_bytes)
@@ -129,6 +141,8 @@ class MinerUProvider:
             assets=assets,
             regions=[region.to_dict() for region in adapter_result.regions],
             adapter_metadata=adapter_result.to_metadata(),
+            provider_internal_scores=adapter_result.provider_internal_scores,
+            adapter_extra=dict(adapter_result.extra),
             metadata={
                 "remote_batch_id": str(batch_id),
                 "remote_task_id": str(result_entry.get("task_id") or data_id),
@@ -148,7 +162,20 @@ class MinerUProvider:
             ).request():
                 kwargs.setdefault("allow_redirects", False)
                 kwargs.setdefault("stream", True)
-                response = requests.request(method, url, timeout=timeout, **kwargs)
+                response = request_public_https(
+                    method,
+                    url,
+                    timeout=timeout,
+                    blocked_networks=self.settings.blocked_provider_ip_networks,
+                    allowed_networks=self.settings.allowed_provider_ip_networks,
+                    **kwargs,
+                )
+        except UnsafeProviderURL as exc:
+            raise ProviderError(
+                self.provider_name,
+                "unsafe_provider_url",
+                "MinerU API endpoint failed the network safety policy",
+            ) from exc
         except requests.Timeout as exc:
             raise ProviderError(self.provider_name, "request_timeout", "MinerU API request timed out", safe_to_retry) from exc
         except requests.RequestException as exc:
@@ -219,13 +246,21 @@ class MinerUProvider:
             response.close()
 
     def _poll_batch(self, batch_id: str, data_id: str, filename: str) -> dict[str, Any]:
+        try:
+            batch_segment = safe_url_path_segment(batch_id, name="batch id")
+        except UnsafeProviderURL as exc:
+            raise ProviderError(
+                self.provider_name,
+                "invalid_batch_id",
+                "MinerU returned a batch id that cannot be used as a URL path segment",
+            ) from exc
         deadline = time.monotonic() + self.settings.poll_timeout
         headers = {"Authorization": f"Bearer {self.settings.mineru_api_key}"}
         while time.monotonic() < deadline:
             try:
                 body = self._request_json(
                     "GET",
-                    f"{self.base_url}/extract-results/batch/{batch_id}",
+                    f"{self.base_url}/extract-results/batch/{batch_segment}",
                     headers=headers,
                 )
             except ProviderError as exc:

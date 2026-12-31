@@ -12,4 +12,6 @@ build/
 *.egg-info/
 /.workbuddy/
 /audit/
+/ocr_test_set_build/
+/OCR_Test_Set_V1.zip
 .DS_Store

@@ -446,26 +446,27 @@ def test_mineru_batch_request_enables_ocr_per_file(tmp_path: Path, monkeypatch) 
             return Response(
                 {"code": 0, "data": {"batch_id": "batch-1", "file_urls": ["https://upload.example/file"]}}
             )
-        return Response(
-            {
-                "code": 0,
-                "data": {
-                    "extract_result": [
-                        {
-                            "data_id": submitted["files"][0]["data_id"],
-                            "file_name": page.image_path.name,
-                            "state": "done",
-                            "full_zip_url": "https://results.example/result.zip",
-                        }
-                    ]
-                },
-            }
-        )
+        if "/extract-results/batch/" in url:
+            return Response(
+                {
+                    "code": 0,
+                    "data": {
+                        "extract_result": [
+                            {
+                                "data_id": submitted["files"][0]["data_id"],
+                                "file_name": page.image_path.name,
+                                "state": "done",
+                                "full_zip_url": "https://results.example/result.zip",
+                            }
+                        ]
+                    },
+                }
+            )
+        return Response()
 
-    monkeypatch.setattr("pdf_recognition_engine.providers.mineru.requests.request", request)
     monkeypatch.setattr(
         "pdf_recognition_engine.providers.mineru.request_public_https",
-        lambda *args, **kwargs: Response(),
+        request,
     )
     provider = MinerUProvider(Settings(mineru_api_key="test-secret", min_request_interval_seconds=0))
 
@@ -484,8 +485,12 @@ def test_ambiguous_provider_submissions_are_not_automatically_replayed(tmp_path:
     def timeout(*args, **kwargs):
         raise requests.Timeout("request timed out")
 
-    monkeypatch.setattr("pdf_recognition_engine.providers.paddle.requests.post", timeout)
-    monkeypatch.setattr("pdf_recognition_engine.providers.mineru.requests.request", timeout)
+    monkeypatch.setattr(
+        "pdf_recognition_engine.providers.paddle.request_public_https", timeout
+    )
+    monkeypatch.setattr(
+        "pdf_recognition_engine.providers.mineru.request_public_https", timeout
+    )
 
     with pytest.raises(ProviderError) as paddle_error:
         paddle.parse_page(page, "text_ocr")

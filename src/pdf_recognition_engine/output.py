@@ -8,8 +8,9 @@ from typing import Any
 from . import __version__
 from .preflight import FEATURE_VERSION
 from .routing import ROUTING_RULES_VERSION
+from .version import SCHEMA_VERSION
 
-DEFAULT_SCHEMA_VERSION = "1.1.0"
+DEFAULT_SCHEMA_VERSION = SCHEMA_VERSION
 
 # V1.0 asset `kind` values mapped onto the V1.1 asset `type` enum.
 _KIND_TO_ASSET_TYPE = {

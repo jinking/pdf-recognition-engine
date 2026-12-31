@@ -147,19 +147,19 @@ def test_paddle_provider_wires_raw_evidence_regions_and_metadata(tmp_path: Path)
         Settings(paddle_access_token="test-secret", min_request_interval_seconds=0)
     )
 
-    def fake_post(*args, **kwargs):
+    def fake_request(*args, **kwargs):
         return FakeResponse({"code": 0, "data": {"jobId": "job-1"}})
 
     provider._poll_result_url = lambda *args, **kwargs: "https://result.example/out.jsonl"  # type: ignore[method-assign]
     provider._download_result = lambda url: raw_bytes  # type: ignore[method-assign]
     import pdf_recognition_engine.providers.paddle as paddle_module
 
-    original_post = paddle_module.requests.post
-    paddle_module.requests.post = fake_post
+    original_request = paddle_module.request_public_https
+    paddle_module.request_public_https = fake_request
     try:
         result = provider.parse_page(page, "text_ocr")
     finally:
-        paddle_module.requests.post = original_post
+        paddle_module.request_public_https = original_request
 
     payload = json.loads(raw_bytes.decode("utf-8").splitlines()[0])
     pruned = payload["result"]["ocrResults"][0]["prunedResult"]
@@ -168,7 +168,7 @@ def test_paddle_provider_wires_raw_evidence_regions_and_metadata(tmp_path: Path)
     assert result.regions
     assert len(result.regions) == len(pruned["rec_texts"])
     assert result.adapter_metadata["adapter_name"] == "paddle_ai_studio_jobs_v2"
-    assert result.adapter_metadata["adapter_version"] == "1.0.0"
+    assert result.adapter_metadata["adapter_version"] == "1.1.0"
     assert result.adapter_metadata["raw_payload_asset_id"] == raw_asset["asset_id"]
     assert result.adapter_metadata["raw_payload_sha256"] == hashlib.sha256(raw_bytes).hexdigest()
     assert result.adapter_metadata["region_count"] == len(result.regions)
@@ -201,8 +201,8 @@ def test_paddle_document_end_to_end_passes_v11_schema(tmp_path: Path) -> None:
 
     import pdf_recognition_engine.providers.paddle as paddle_module
 
-    original_post = paddle_module.requests.post
-    paddle_module.requests.post = lambda *args, **kwargs: FakeResponse(
+    original_request = paddle_module.request_public_https
+    paddle_module.request_public_https = lambda *args, **kwargs: FakeResponse(
         {"code": 0, "data": {"jobId": "job-1"}}
     )
     provider._poll_result_url = lambda *args, **kwargs: "https://result.example/out.jsonl"  # type: ignore[method-assign]
@@ -215,7 +215,7 @@ def test_paddle_document_end_to_end_passes_v11_schema(tmp_path: Path) -> None:
             providers={"paddle_text_ocr": provider, "paddle_structure": provider},
         )
     finally:
-        paddle_module.requests.post = original_post
+        paddle_module.request_public_https = original_request
 
     page = document["pages"][0]
     output_dir = tmp_path / "out" / document["document"]["document_id"]
@@ -254,7 +254,7 @@ def test_paddle_document_end_to_end_passes_v11_schema(tmp_path: Path) -> None:
     assert manifest["adapters"] == [
         {
             "adapter_name": "paddle_ai_studio_jobs_v2",
-            "adapter_version": "1.0.0",
+            "adapter_version": "1.1.0",
             "provider": "paddleocr",
             "provider_stage": "raw_ocr",
             "api_version": "api/v2",

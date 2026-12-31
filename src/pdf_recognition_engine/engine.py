@@ -14,6 +14,7 @@ from . import __version__
 from .adapters.mineru_v4 import MinerUCloudV4Adapter
 from .adapters.paddle_v2 import PaddleAIStudioJobsV2Adapter
 from .config import Settings
+from .evidence import load_provider_index, verify_asset_consistency
 from .ingestion import IngestedDocument, PageAsset, ingest_file
 from .markdown import render_markdown
 from .native_pdf import extract_native_page
@@ -29,6 +30,7 @@ from .providers.factory import build_providers
 from .routing import ROUTING_RULES_VERSION, RouteDecision, escalation_route, route_page
 from .utils import atomic_write, sha256_bytes, sha256_file, stable_hash
 from .validation import validate_document
+from .version import MANIFEST_VERSION
 
 logger = logging.getLogger("pdf_recognition_engine")
 
@@ -156,6 +158,11 @@ def run_document(
                     )
                 for asset in page_record.pop("assets", []):
                     all_assets[asset["path"]] = asset
+                # The provider index is the process level registry of raw
+                # payloads: it keeps evidence of failed and superseded
+                # attempts that never reached the final provider result.
+                for asset in load_provider_index(target):
+                    all_assets[asset["path"]] = asset
                 page_record["page_number"] = page_asset.page_number
                 page_record["page_width"] = page_asset.page_width
                 page_record["page_height"] = page_asset.page_height
@@ -234,6 +241,11 @@ def run_document(
         schema_errors = validate_document(final_document, schema_path)
         if schema_errors:
             raise ValueError("Canonical document failed JSON Schema validation: " + "; ".join(schema_errors))
+        asset_problems = verify_asset_consistency(target, final_document.get("assets", []))
+        if asset_problems:
+            raise ValueError(
+                "Asset consistency check failed: " + "; ".join(asset_problems)
+            )
         _write_artifacts(target, final_document, ingested, config)
         return final_document
 
@@ -285,6 +297,7 @@ def _process_page(
     provider_name = decision.route
     attempts: list[dict[str, Any]] = []
     all_warnings: list[str] = []
+    collected_assets: list[dict[str, Any]] = []
     result = _call_provider(
         provider_name,
         decision.task_type,
@@ -296,6 +309,7 @@ def _process_page(
         page_render_asset_id,
     )
     if result is not None:
+        collected_assets.extend(result.assets)
         all_warnings.extend(result.warnings)
         if result.status == "success" and result.blocks:
             blocks = result.blocks
@@ -313,7 +327,7 @@ def _process_page(
                 "regions": list(result.regions),
                 "warnings": all_warnings,
                 "processing_attempts": attempts,
-                "assets": result.assets,
+                "assets": collected_assets,
             }
         all_warnings.extend(result.warnings or ["Provider returned no usable blocks"])
 
@@ -330,6 +344,7 @@ def _process_page(
             page_render_asset_id,
         )
         if escalated is not None:
+            collected_assets.extend(escalated.assets)
             all_warnings.extend(escalated.warnings)
             if escalated.status == "success" and escalated.blocks:
                 blocks = escalated.blocks
@@ -347,7 +362,7 @@ def _process_page(
                     "regions": list(escalated.regions),
                     "warnings": all_warnings,
                     "processing_attempts": attempts,
-                    "assets": escalated.assets,
+                    "assets": collected_assets,
                 }
     if native_fallback and native_fallback[0]:
         native_blocks, native_warnings = native_fallback
@@ -624,10 +639,31 @@ def _call_provider(
             if result.adapter_metadata:
                 attempt_record["region_count"] = len(result.regions)
                 attempt_record["adapter"] = dict(result.adapter_metadata)
+                attempt_record["raw_payload_asset_id"] = result.adapter_metadata.get(
+                    "raw_payload_asset_id"
+                )
+                attempt_record["raw_payload_sha256"] = result.adapter_metadata.get(
+                    "raw_payload_sha256"
+                )
+                attempt_record["raw_payload_bytes"] = result.adapter_metadata.get(
+                    "raw_payload_bytes"
+                )
             attempts.append(attempt_record)
             return result
         except ProviderError as exc:
-            attempts.append(_failed_attempt(provider_name, task_type, asset, started, wall_start, exc.code))
+            attempts.append(
+                _failed_attempt(
+                    provider_name,
+                    task_type,
+                    asset,
+                    started,
+                    wall_start,
+                    exc.code,
+                    raw_payload_asset_id=exc.raw_payload_asset_id,
+                    raw_payload_sha256=exc.raw_payload_sha256,
+                    raw_payload_bytes=exc.raw_payload_bytes,
+                )
+            )
             logger.warning("Provider request failed: provider=%s code=%s", provider_name, exc.code)
             if not exc.retryable:
                 return None
@@ -722,7 +758,18 @@ def _provider_signature(route: str | None, settings: Settings) -> dict[str, str 
     return provider_config
 
 
-def _failed_attempt(provider: str, task_type: str, asset: PageAsset, started: str, wall_start: float, code: str) -> dict[str, Any]:
+def _failed_attempt(
+    provider: str,
+    task_type: str,
+    asset: PageAsset,
+    started: str,
+    wall_start: float,
+    code: str,
+    *,
+    raw_payload_asset_id: str | None = None,
+    raw_payload_sha256: str | None = None,
+    raw_payload_bytes: int | None = None,
+) -> dict[str, Any]:
     return {
         "provider": provider,
         "model_sku": None,
@@ -738,6 +785,9 @@ def _failed_attempt(provider: str, task_type: str, asset: PageAsset, started: st
         "error_code": code,
         "input_sha256": asset.image_sha256,
         "response_sha256": None,
+        "raw_payload_asset_id": raw_payload_asset_id,
+        "raw_payload_sha256": raw_payload_sha256,
+        "raw_payload_bytes": raw_payload_bytes,
     }
 
 
@@ -772,7 +822,7 @@ def _write_artifacts(target: Path, document: dict[str, Any], ingested: IngestedD
     atomic_write(target / "document.json", json_bytes)
     atomic_write(target / "document.md", markdown_bytes)
     manifest = {
-        "manifest_version": "1.1.0",
+        "manifest_version": MANIFEST_VERSION,
         "schema_version": public_document.get("schema_version"),
         "document_id": public_document["document"]["document_id"],
         "source_name": ingested.path.name,

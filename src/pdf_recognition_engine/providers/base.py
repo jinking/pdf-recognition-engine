@@ -53,6 +53,8 @@ class ProviderResult:
     metadata: dict[str, Any] = field(default_factory=dict)
     regions: list[dict[str, Any]] = field(default_factory=list)
     adapter_metadata: dict[str, Any] = field(default_factory=dict)
+    provider_internal_scores: dict[str, Any] | None = None
+    adapter_extra: dict[str, Any] = field(default_factory=dict)
 
 
 class DocumentProvider(Protocol):
@@ -70,4 +72,19 @@ class ProviderError(RuntimeError):
         self.provider = provider
         self.code = code
         self.retryable = retryable
+        # Set when a raw payload was archived before the failure happened, so the
+        # evidence stays linked to the failed attempt.
+        self.raw_payload_asset_id: str | None = None
+        self.raw_payload_sha256: str | None = None
+        self.raw_payload_bytes: int | None = None
         super().__init__(message)
+
+    def attach_raw_payload(
+        self,
+        asset_id: str | None,
+        sha256: str | None,
+        size: int | None,
+    ) -> None:
+        self.raw_payload_asset_id = asset_id
+        self.raw_payload_sha256 = sha256
+        self.raw_payload_bytes = size

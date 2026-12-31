@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from urllib.parse import urlsplit
 
@@ -121,6 +122,24 @@ def validate_public_https_url(
         value, blocked_networks=blocked_networks, allowed_networks=allowed_networks
     )
     return hostname
+
+
+_SAFE_PATH_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$")
+
+
+def safe_url_path_segment(value: str, *, name: str = "path segment") -> str:
+    """Validate a provider supplied identifier before it is placed in a URL path.
+
+    Providers echo identifiers such as job ids back to the caller, and the
+    engine then interpolates them into a follow-up URL.  Unchecked
+    interpolation would let a provider steer the engine at a different path,
+    query string or authority, so the identifier is restricted to an
+    unambiguous path segment.
+    """
+
+    if not isinstance(value, str) or not _SAFE_PATH_SEGMENT.match(value):
+        raise UnsafeProviderURL(f"provider {name} is not a safe URL path segment")
+    return value
 
 
 class _PinnedHTTPSConnection(HTTPSConnection):

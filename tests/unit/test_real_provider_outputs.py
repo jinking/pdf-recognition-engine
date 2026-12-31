@@ -1,8 +1,20 @@
-"""Replay tests against the real provider payloads captured in the P0 audit.
+"""OPTIONAL private replay against the unmodified P0 audit payloads.
 
-These tests are skipped when ``audit/v1.1-p0`` is not present.  They never call
-an API; they assert the adapters reproduce the documented facts from the real
-JSONL / ZIP bytes byte-for-byte.
+This module is the *optional* half of the provider replay evidence.  It reads
+the unmodified audit package in ``audit/v1.1-p0/``, which is deliberately not
+committed (``.gitignore`` contains ``/audit/``).  When the package is absent
+every test here is skipped, so a green CI run does **not** mean this file
+executed.
+
+The *mandatory* half lives in
+``tests/unit/test_provider_fixtures.py``.  It replays the desensitised copies
+in ``tests/fixtures/providers/`` and is never skipped, so CI always proves the
+adapters still parse the real response shapes.  See
+``tests/fixtures/providers/PROVENANCE.md`` for the derivation of those
+fixtures.
+
+No test in this file calls an API.  The assertions check that the adapters
+reproduce the documented facts from the real JSONL / ZIP bytes.
 """
 
 from __future__ import annotations

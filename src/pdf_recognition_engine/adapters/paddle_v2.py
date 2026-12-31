@@ -22,7 +22,14 @@ from typing import Any
 
 from ..providers.base import ProviderError
 from ..regions import coords
-from ..regions.models import AdapterResult, PageContext, TextRegion, provider_bbox_dict
+from ..regions.models import (
+    AdapterResult,
+    PageContext,
+    TextRegion,
+    derive_score_status,
+    provider_bbox_dict,
+)
+from ..version import PADDLE_ADAPTER_VERSION
 from .base import deduplicate_blocks
 from .markdown_blocks import markdown_block, markdown_blocks
 
@@ -95,7 +102,7 @@ def _first_list(payload: dict[str, Any], *keys: str) -> list[Any] | None:
 
 class PaddleAIStudioJobsV2Adapter:
     adapter_name = "paddle_ai_studio_jobs_v2"
-    adapter_version = "1.0.0"
+    adapter_version = PADDLE_ADAPTER_VERSION
 
     def __init__(self, provider_name: str = "paddleocr"):
         self.provider_name = provider_name
@@ -424,13 +431,21 @@ class _PaddleV2Parser:
         array_problem: bool,
         emit_blocks: bool,
     ) -> None:
-        internal = self._internal_bbox(fmt, raw_bbox) if bbox_valid else None
-        if recognition_score is not None and detection_score is not None:
-            score_status = "available"
-        elif recognition_score is not None or detection_score is not None:
-            score_status = "partially_available"
+        internal: dict[str, Any] | None = None
+        coordinate_problem: str | None = None
+        if not fmt:
+            coordinate_problem = "coordinate_missing"
+        elif not bbox_valid:
+            coordinate_problem = "coordinate_invalid"
         else:
-            score_status = "not_provided"
+            internal, coordinate_problem = self._internal_bbox(fmt, raw_bbox)
+        if coordinate_problem:
+            self.warnings.append(
+                "PaddleOCR coordinate rejected: "
+                + coordinate_problem
+                + (f" ({source_fields['bbox']})" if source_fields.get("bbox") else "")
+            )
+        score_status = derive_score_status(recognition_score, detection_score)
         alignment = "verified" if (internal is not None and not array_problem) else "unverified"
         provider_bbox = None
         if fmt is not None and raw_bbox is not None:
@@ -527,7 +542,6 @@ class _PaddleV2Parser:
             if not text and block_type not in {"figure", "table", "formula"}:
                 continue
             raw_bbox = item.get("block_bbox")
-            box = coords.parse_xyxy(raw_bbox)
             provider_bbox = None
             if isinstance(raw_bbox, (list, tuple)):
                 provider_bbox = provider_bbox_dict(
@@ -539,18 +553,16 @@ class _PaddleV2Parser:
                     image_width=self.ocr_width,
                     image_height=self.ocr_height,
                 )
-            internal = None
-            page_bbox = None
-            if box is not None:
-                internal = {
-                    "format": "xyxy",
-                    "coordinates": box,
-                    "coordinate_system": _PIXEL,
-                    "coordinate_frame": _FRAME,
-                    "image_width": self.ocr_width,
-                    "image_height": self.ocr_height,
-                }
-                page_bbox = self._page_bbox("xyxy", box)
+            internal, coordinate_problem = self._internal_bbox("xyxy", raw_bbox)
+            if coordinate_problem:
+                self.warnings.append(
+                    "PaddleOCR block coordinate rejected: "
+                    + coordinate_problem
+                    + f" ({prefix}.parsing_res_list[{index}].block_bbox)"
+                )
+            page_bbox = (
+                self._page_bbox("xyxy", internal["coordinates"]) if internal is not None else None
+            )
             source_fields = {
                 "text": f"{prefix}.parsing_res_list[{index}].block_content",
                 "bbox": f"{prefix}.parsing_res_list[{index}].block_bbox",
@@ -635,7 +647,20 @@ class _PaddleV2Parser:
                 fmt, valid = "xyxy", True
             elif isinstance(raw_bbox, (list, tuple)):
                 fmt = "xyxy" if len(raw_bbox) == 4 else "polygon"
-            internal = self._internal_bbox(fmt, raw_bbox) if (valid and fmt) else None
+            internal: dict[str, Any] | None = None
+            coordinate_problem: str | None = None
+            if not fmt:
+                coordinate_problem = "coordinate_missing"
+            elif not valid:
+                coordinate_problem = "coordinate_invalid"
+            else:
+                internal, coordinate_problem = self._internal_bbox(fmt, raw_bbox)
+            if coordinate_problem:
+                self.warnings.append(
+                    "PaddleOCR formula coordinate rejected: "
+                    + coordinate_problem
+                    + f" ({prefix}.formula_res_list[{index}].dt_polys)"
+                )
             provider_bbox = None
             if fmt is not None and isinstance(raw_bbox, (list, tuple)):
                 provider_bbox = provider_bbox_dict(
@@ -788,13 +813,24 @@ class _PaddleV2Parser:
             if key in pruned and pruned[key] is not None:
                 self.config[f"structure_{key}"] = pruned[key]
 
-    def _internal_bbox(self, fmt: str | None, raw: Any) -> dict[str, Any] | None:
+    def _internal_bbox(
+        self, fmt: str | None, raw: Any
+    ) -> tuple[dict[str, Any] | None, str | None]:
+        """Return the internal bbox and the reason it was rejected.
+
+        A provider box that is not inside the OCR input image must not become
+        a verified internal coordinate: the raw provider box stays in the
+        provider bbox and the region is marked unverified instead.
+        """
+
         if fmt not in {"polygon", "xyxy"} or raw is None:
-            return None
+            return None, "coordinate_missing"
         if fmt == "polygon":
             points = coords.parse_polygon(raw)
             if points is None:
-                return None
+                return None, "coordinate_invalid"
+            if not coords.polygon_within_bounds(points, self.ocr_width, self.ocr_height):
+                return None, "coordinate_out_of_bounds"
             return {
                 "format": "polygon",
                 "coordinates": points,
@@ -802,10 +838,12 @@ class _PaddleV2Parser:
                 "coordinate_frame": _FRAME,
                 "image_width": self.ocr_width,
                 "image_height": self.ocr_height,
-            }
+            }, None
         box = coords.parse_xyxy(raw)
         if box is None:
-            return None
+            return None, "coordinate_invalid"
+        if not coords.box_within_bounds(box, self.ocr_width, self.ocr_height):
+            return None, "coordinate_out_of_bounds"
         return {
             "format": "xyxy",
             "coordinates": box,
@@ -813,7 +851,7 @@ class _PaddleV2Parser:
             "coordinate_frame": _FRAME,
             "image_width": self.ocr_width,
             "image_height": self.ocr_height,
-        }
+        }, None
 
     def _page_bbox(self, fmt: str | None, raw: Any) -> list[float] | None:
         if fmt not in {"polygon", "xyxy"} or raw is None:
