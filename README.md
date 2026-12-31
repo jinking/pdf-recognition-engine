@@ -1,4 +1,4 @@
-# PDF Recognition Engine V1.0
+# PDF Recognition Engine V1.1
 
 独立的 PDF 和图片页面识别工程。输入 PDF、PNG、JPG/JPEG、TIFF/TIF 或 WEBP；按页预检、路由并输出 schema 校验后的 JSON、由 JSON 生成的 Markdown 和运行 manifest。
 
