@@ -2,6 +2,19 @@
 
 独立的 PDF 和图片页面识别工程。输入 PDF、PNG、JPG/JPEG、TIFF/TIF 或 WEBP；按页预检、路由并输出 schema 校验后的 JSON、由 JSON 生成的 Markdown 和运行 manifest。
 
+## V1.1 说明
+
+V1.1 在 V1.0 链路上补齐 Provider 原始证据、统一坐标模型与版本化 Schema，核心变化：
+
+- **原始证据落盘**：Paddle JSONL 与 MinerU 结果 ZIP 在解析前写入 `output/doc_<hash>/provider/<provider>/page-000N.<jsonl|zip>`，并在 `provider/index.json` 登记 SHA-256 与字节数；重跑内容不同不会覆盖旧证据。缺失的分数写 `null`，不伪造。
+- **统一区域与坐标**：页面新增 `regions` 承载行级/块级/公式级识别区域；内部 `bbox` 统一为 `pixel_top_left`，同时保留 Provider 原始 `provider_bbox` 与原始坐标系（Paddle 像素坐标、MinerU `normalized_0_1000`）；`provider_stage` 区分原始 OCR 与解析器后处理输出。
+- **分数拆分与隔离**：`recognition_score` 与 `detection_score` 分离，`score_status` 标注可得性；Paddle `layout_det_res` 分类分与 MinerU `*_model.json.score` 只写入 `provider_internal_scores`，不作为 OCR 分数。
+- **Provider Adapter**：`paddle_ai_studio_jobs_v2`（PP-OCRv6 行级、PP-StructureV3 块级与公式）与 `mineru_cloud_v4`（`content_list_v2` + `layout.json` 交叉校验，不依赖 `middle_json.json`）；Adapter 版本进入页面缓存指纹。
+- **V1.1 Schema 与主链路**：输出 `schema_version` 为 `1.1.0`（`schemas/document.v1.1.schema.json`），页面记录新增 `render_dpi` / `source_page_asset_id` / `ocr_input_asset_id`，块记录新增 `recognition` / `provider_bbox` / `source_fields` / `alignment_status`；`pdf-engine validate` 按 `schema_version` 自动选择 V1.0 或 V1.1 Schema，V1.0 文档仍可读取。
+- **保持 NOT_VERIFIED**：Paddle 与 MinerU 的表格单元格定位、MinerU `*_model.json.score` 语义均未获验证，当前只保留块级 bbox 并输出警告，不生成单元格坐标。
+
+实现说明见 [`docs/v1.1/P1.5_MAINLINE_INTEGRATION_NOTES.md`](docs/v1.1/P1.5_MAINLINE_INTEGRATION_NOTES.md)，验收清单见 [`docs/v1.1/P1_ACCEPTANCE_CHECKLIST.md`](docs/v1.1/P1_ACCEPTANCE_CHECKLIST.md)。P0 真实 Provider 输出审计文档为 `audit/v1.1-p0/V1.1_PROVIDER_OUTPUT_AUDIT.md`（真实响应与页面图体积较大，未随仓库分发）。
+
 ## 安装
 
 需要 Python 3.11 或更新版本。`requests` 已列为必需依赖。
