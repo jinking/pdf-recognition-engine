@@ -6,7 +6,7 @@
 - 上一轮整改 Commit：`818ae5205d9de492d4379f318022963dd6895c8f`（分支 `remediation/p1.6-p1.8`，PR #1 已合并）
 - 合并 Commit：`7fba80ccf42d3f5754525e0035e60907ed36716a`（`main` 基线）
 - 本轮整改分支：`remediation/post-merge-review-20261231`
-- 本轮代码 Commit：`bca3e61c1397cc01a740207e39c941c3ef21a0df`（文档与 `.gitignore` 为后续独立提交）
+- 本轮代码 Commit：`bca3e61c1397cc01a740207e39c941c3ef21a0df`、`b5eeb5a`（文档）、`9e5e5e6`（复查缺口修复，sanitiser 3.0.0；后续文档提交见分支 `git log`）
 - 本轮 PR：#2（https://github.com/jinking/pdf-recognition-engine/pull/2），未合并 `main`
 
 ## 0. 执行边界与工作区状态
@@ -19,7 +19,8 @@
 
 | 编号 | 问题 | 原因 | 修改文件 | 新增测试 | 实际结果 |
 |---|---|---|---|---|---|
-| P0-01 | 公开 Fixture 泄漏真实文档内容与签名 URL | MinerU `*_model.json` 直接复制原始文件；Paddle Fixture 保留真实签名 URL/图片字段；MinerU `content_list_v2` 残留下页脚文本 | `tests/fixtures/providers/build_fixtures.py`、`fixtures.json`、三个 Fixture 文件、`PROVENANCE.md` | `test_provider_fixtures.py` 新增 10 项安全/确定性测试（总 17 项） | 通过：递归白名单 sanitiser 2.0.0 重建，原审计包对照无原始串残留；17 passed；SHA-256 与 Manifest 匹配；两次重建 byte-identical；历史风险已记录并备份 Bundle（详见 §3） |
+| P0-01 | 公开 Fixture 泄漏真实文档内容与签名 URL | MinerU `*_model.json` 直接复制原始文件；Paddle Fixture 保留真实签名 URL/图片字段；MinerU `content_list_v2` 残留下页脚文本 | `tests/fixtures/providers/build_fixtures.py`、`fixtures.json`、三个 Fixture 文件、`PROVENANCE.md` | `test_provider_fixtures.py` 安全/确定性测试（初版 17 项，复查补齐后 22 项） | 通过：递归白名单 sanitiser 3.0.0 重建，原审计包对照无原始串残留；22 passed；SHA-256 与 Manifest 匹配；两次重建 byte-identical；历史风险已记录并备份 Bundle（详见 §3） |
+| P0-02 | 复查发现四类默认放行缺口：未知 JSON 键/未知字段数字/ZIP 未知成员名/ZIP 扫描器跳过未知后缀 | 键名、数值与成员名校验非白名单；扫描器只遍历已知后缀 | `tests/fixtures/providers/build_fixtures.py`、`PROVENANCE.md`、`fixtures.json`、`tests/unit/test_provider_fixtures.py` | 新增 5 项对抗测试（未知键、未知数值、非规范成员名与路径逃逸、ZIP 未知后缀载荷、ZIP 路径逃逸） | 通过：未知键→`redacted_key_NNN`、未知字段数字→`0`、非规范成员名→`member-<sha12>`、路径逃逸直接拒绝、ZIP 扫描全部成员且未知后缀非空即失败；真实 Fixture 字节与 SHA-256 不变 |
 | P1-01 | 页面几何 DPI 计算公式错误 | `pixel_width / expected * 72` 将已由页面尺寸与 DPI 推导出的预期像素再次缩放；且 `verify_page_geometry` 未被生产链路调用 | `regions/coords.py`、`engine.py`、`adapters/paddle_v2.py`、`adapters/mineru_v4.py` | `test_geometry_relative_error_uses_actual_vs_expected_pixel_formula`、`test_real_pdf_rotations_and_dpis_assert_exact_pdf_point_values` 等 | 通过：改用 `abs(pixel - expected) / expected`，阈值 0.02；`assess_page_geometry` 缺失尺寸/旋转非法/DPI 缺失/尺寸不匹配均判不可信；`engine.py` 统一调用 `verify_page_geometry` 并写入 `processing.pages[].page_geometry` 与页面 `page_geometry` |
 | P1-02 | 旋转页面坐标与坐标帧不完整 | 旋转后可见宽高交换未在几何校验中区分；内部像素 bbox 与源页/OCR 输入/provider 帧混用；不可信几何仍可能产生 verified 坐标 | `regions/coords.py`、`regions/__init__.py`、`adapters/paddle_v2.py`、`adapters/mineru_v4.py`、`engine.py` | `test_coordinate_trust.py` 扩充至 45 项：0/90/180/270 × DPI 72/144/200/300（16 组合）、CropBox、非标准尺寸、OCR 输入缩放、尺寸不匹配、页面尺寸缺失、越界/反向/零面积、生产管线 | 通过：16 组真实 PDF 断言精确 PDF Point 值；CropBox 90° 断言 `[20,210,50,270]`；缩放 OCR 输入断言 `[20,180,50,240]` 并记录 `coordinate_transform`；不可信几何下 `alignment_status=unverified`、block `bbox=null`、原始 `provider_bbox` 保留且不裁剪；内部 MinerU 像素帧改为 `provider_rendered_page` |
 | P1-03 | 原始文件已写但 Index 缺失，重试 reused 跳过 Index 更新 | `archive_provider_payload` 仅在新建文件时更新 Index；损坏 Index 被静默当空或覆盖 | `evidence.py` | `test_scenario_a_existing_file_without_index_is_reindexed_on_archive`、`test_scenario_b_wrong_index_sha_is_detected_and_repaired`、`test_scenario_c_corrupt_index_is_recovered_with_a_recorded_event`、`test_scenario_c_unrecoverable_corrupt_index_fails_explicitly`、`test_corrupt_index_is_never_silently_overwritten_by_archive` | 通过：新建与重用都保证 Index 记录存在且匹配；损坏 Index 可恢复时记录 `recovery` 事件，不可恢复时明确失败；archive 遇到损坏 Index 抛出 `ProviderEvidenceError` 而不静默覆盖 |
@@ -32,9 +33,10 @@
 
 ### 2.1 P0 Fixture 脱敏
 
-- `tests/fixtures/providers/build_fixtures.py`（`sanitizer_version=2.0.0`）改为**递归白名单**：遍历字典/列表/字符串任意层级，按字段角色替换 OCR 文本、公式、表格 HTML 文本节点、Markdown、文档名、UUID、图片路径、签名 URL 与 log id；保留结构字段、数组配对、坐标、尺寸、分数与枚举。
-- 图片成员全部替换为固定合成占位字节并重命名为 `images/synthetic-figure-NNN.jpg`；ZIP 成员 UUID 名替换为 `document_*`；ZIP 固定时间戳、排序写入，保证确定性。
-- 新增安全测试不再只匹配少量关键词：对每个 JSON 字符串值逐层用 `_token_is_safe` 校验；扫描 ZIP 全部成员（含 `_model.json`、`content_list*.json`、`layout.json`、`full.md`、图片）；扫描 UUID/URL/凭证标记；校验图片为占位字节；校验 Paddle 保留坐标/分数但无原始文本；通过注入 secret 验证嵌套 JSON 与 ZIP 脱敏；验证重复生成 byte-identical；本地存在 `audit/v1.1-p0` 时对照全部原始非结构字符串确认无残留（干净克隆自动 skip 该审计对照项，其余 16 项强制通过）。
+- `tests/fixtures/providers/build_fixtures.py`（`sanitizer_version=3.0.0`）为**递归默认拒绝**：遍历字典/列表/字符串任意层级，按字段角色替换 OCR 文本、公式、表格 HTML 文本节点、Markdown、文档名、UUID、图片路径、签名 URL 与 log id；**键名与数值同样白名单**——仅 `_KNOWN_KEYS` 中的结构键原样保留，未知键重命名为 `redacted_key_NNN`；仅 `_NUMBER_KEYS`（坐标/尺寸/分数/配置数值）中的数字保留，未知字段数字替换为 `0`。
+- 图片成员全部替换为固定合成占位字节并重命名为 `images/synthetic-figure-NNN.jpg`；ZIP 成员名默认拒绝：仅保留 `full.md`、`layout.json`、UUID 派生的规范文档名（`document_model.json`、`document_content_list.json`、`document_content_list_v2.json`）与合成图片名，其他名称重命名为 `member-<sha12>[.suffix]`；绝对路径、`..` 路径段、反斜杠/盘符路径直接 `ValueError` 拒绝；ZIP 固定时间戳、排序写入，保证确定性。
+- 安全测试不再只匹配少量关键词：对每个 JSON 键与字符串值逐层校验（`_key_is_safe`/`_token_is_safe`），数值仅在白名单字段允许；扫描 ZIP **全部成员**（含 `_model.json`、`content_list*.json`、`layout.json`、`full.md`、图片与未知后缀成员）；成员名必须为规范/合成名且不得含路径逃逸；未知后缀成员载荷必须为空；校验图片为占位字节；校验 Paddle 保留坐标/分数但无原始文本；通过注入 secret 验证嵌套 JSON 与 ZIP 脱敏；验证重复生成 byte-identical；本地存在 `audit/v1.1-p0` 时对照全部原始非结构字符串确认无残留（干净克隆自动 skip 该审计对照项，其余 21 项强制通过）。
+- 复查（PR #2 评审意见）后补齐的对抗测试：`test_unknown_json_keys_are_replaced_and_unsafe_keys_are_flagged`、`test_numbers_under_unknown_fields_are_removed_and_flagged`、`test_unknown_archive_member_names_are_renamed_and_traversal_is_rejected`、`test_zip_scanner_inspects_every_member_including_unknown_suffixes`、`test_zip_scanner_flags_path_traversal_member_names`。真实 Fixture 用 3.0.0 从审计包重建后字节与 SHA-256 完全不变（三个文件 SHA 见下表）。
 - 新 Fixture（`fixtures.json` 登记）：
 
 | 文件 | 字节 | SHA-256 |
@@ -76,17 +78,18 @@
   3. 联系 GitHub Support 清理旧对象缓存、PR 差异缓存与 Actions 缓存/制品，确认旧提交不可再访问；
   4. 通知已有克隆者重新克隆，审查本地/第三方镜像副本。
   未经用户明确授权，本轮未对 `main` 执行任何历史重写或强制推送。
+- 复查意见采纳：评审建议**清理公开历史中的旧 Fixture**，但明确“不要现在直接强推”，需先协调其他副本并联系 GitHub Support 处理缓存/PR 引用。本轮维持该边界：未执行重写/强推；Bundle 备份按含旧 Fixture 的敏感材料保管（仅本地 `audit/` 忽略目录，不建议外传）。正式清理需用户明确授权后按上述步骤实施，并同步联系 GitHub Support。
 - 无原始审计包时的对照结论：本轮在本地存在 `audit/v1.1-p0` 时完成原始串对照；`audit/` 不入库，干净克隆中该对照测试 skip，其余安全测试强制运行。
 
 ## 4. 验收测试结果
 
-### 4.1 本地（工作区，含私有 `audit/`；代码提交 `bca3e61`）
+### 4.1 本地（工作区，含私有 `audit/`；代码提交 `9e5e5e6`）
 
 | 命令 | 结果 |
 |---|---|
 | `ruff check .` | All checks passed |
-| `python -m pytest -q` | **236 passed**，0 skipped |
-| `python -m pytest -q tests/unit/test_provider_fixtures.py` | **17 passed** |
+| `python -m pytest -q`（当前脏工作区，含并行未提交 routing/preflight 修改） | 241 passed, 1 failed（失败项为既有路由测试 `test_mineru_replay_through_engine_passes_v11_schema`，由工作区并行 routing 阈值修改引起，不在本分支；本分支 CI 干净环境全通过） |
+| `python -m pytest -q tests/unit/test_provider_fixtures.py` | **22 passed** |
 | `python -m pytest -q tests/unit/test_coordinate_trust.py` | **45 passed** |
 | `python -m pytest -q tests/unit/test_data_integrity.py` | **33 passed** |
 | `python -m pytest -q tests/integration` | **1 passed**（离线端到端，无真实 API Key、无付费调用） |
@@ -95,13 +98,13 @@
 
 ### 4.2 干净克隆（无 `audit/`，不依赖本机缓存）
 
-分别在独立临时目录克隆分支提交 `bca3e61`，使用 Python 3.11 与 3.12 重新安装依赖（`uv sync --extra dev --python <version>`）并执行：
+分别在独立临时目录克隆分支提交并重新安装依赖（`uv sync --extra dev --python <version>`）并执行；最新结果取自 GitHub Actions 干净环境（`9e5e5e6`，run 52982529723，Python 3.11/3.12 一致）：
 
 | 检查项 | Python 3.11 | Python 3.12 |
 |---|---|---|
 | `ruff check .` | All checks passed | All checks passed |
-| 完整 `pytest -q` | **225 passed, 11 skipped** | **225 passed, 11 skipped** |
-| Fixture 回放 + 集成测试 | **17 passed, 1 skipped** | **17 passed, 1 skipped** |
+| 完整 `pytest -q` | **230 passed, 11 skipped** | **230 passed, 11 skipped** |
+| Fixture 回放 + 集成测试 | **22 passed, 1 skipped** | **22 passed, 1 skipped** |
 | Schema 校验（`document.sample.json`、`correction_example.json`） | valid / valid | valid / valid |
 | `uv build` | sdist + wheel 构建成功（1.1.0） | sdist + wheel 构建成功（1.1.0） |
 
@@ -113,9 +116,11 @@
 |---|---|---|---|
 | 52966229572 | PR #1 / `remediation/p1.6-p1.8` | 818ae52 | success（Python 3.11、3.12） |
 | 52966530250 | push `main`（PR #1 合并） | 7fba80c | success（Python 3.11、3.12） |
-| 52973655223 | PR #2 / `remediation/post-merge-review-20261231` | bca3e61 | **success**（Python 3.11、3.12；工作流含 Ruff、全量 pytest、Fixture 回放、SHA-256、Schema 校验、`python -m build`；不使用真实 API 凭证） |
+| 52973655223 | PR #2 / `remediation/post-merge-review-20261231` | bca3e61 | success（Python 3.11、3.12） |
+| 52974989883 | PR #2 文档提交 | b5eeb5a | success（Python 3.11、3.12） |
+| 52982529723 | PR #2 复查缺口修复 | 9e5e5e6 | **success**（Python 3.11、3.12：Ruff、全量 pytest 230 passed/11 skipped、Fixture 回放 22 passed/1 skipped、SHA-256、Schema 校验、`python -m build`；不使用真实 API 凭证） |
 
-> 本地测试与 CI 的差异：本地工作区包含私有 `audit/`，因此 236 passed / 0 skipped；CI 干净环境无 `audit/`，225 passed / 11 skipped（均为可选的审计回放）。两者均执行强制 Fixture 回放、坐标、数据完整性、离线端到端及 Schema 校验，无真实 API Key、无 API 费用。
+> 本地测试与 CI 的差异：本地工作区包含私有 `audit/`，且当前存在并行未提交的 routing/preflight 修改（不在本分支），因此本地全量运行显示 241 passed / 1 failed（该失败为既有路由测试，由并行阈值修改引起）；CI 干净环境无 `audit/`，230 passed / 11 skipped（skip 均为需私有审计包的可选回放）。两者均执行强制 Fixture 回放、坐标、数据完整性、离线端到端及 Schema 校验，无真实 API Key、无 API 费用。
 
 ## 5. 未解决问题与 NOT_VERIFIED
 
@@ -127,6 +132,7 @@
 | 真实盲测准确率 | **未验证** | 缺少完整人工标准答案与账号计费/远端数据策略确认，未宣称准确率 |
 | 历史 Fixture 内容仍存在于公开 Git 历史（818ae52 及合并提交） | **待用户授权处理** | Bundle 已备份，当前树已安全替换；重写公开历史与强制推送需用户明确授权，本轮未执行 |
 | GitHub 缓存/制品/克隆副本中可能残留旧 Fixture | **待清理** | 需按 §3 方案联系 GitHub 清理并通知克隆者；不在本地可控范围 |
+| PR #2 正式 GitHub Review | **待另一账号完成** | 当前连接账号为 PR 作者，GitHub 不允许对自身 PR 提交 `REQUEST_CHANGES`；本轮复查意见已通过消息反馈并全部修复，仍需由另一 GitHub 账号完成正式审查 |
 
 ## 6. 交付物清单
 
@@ -139,6 +145,8 @@
 7. 本独立整改报告。
 8. Git Commit 信息：
    - 代码/测试/Fixture：`bca3e61c1397cc01a740207e39c941c3ef21a0df` — `fix(POST-MERGE-REVIEW-01): 脱敏 Fixture、坐标可信度、证据一致性与原子发布整改`
-   - 文档与 `.gitignore`：后续文档提交（见分支 `git log -2`）
+   - 文档与 `.gitignore`：`b5eeb5a` — `docs(POST-MERGE-REVIEW-01): 新增独立整改报告并更新 P1.6-P1.8 报告状态`
+   - 复查缺口修复：`9e5e5e6` — `fix(P0): 补齐 Fixture 脱敏在未知键、数字、成员名与扫描器上的缺口`（sanitiser 3.0.0）
+   - 本次复查文档更新：后续文档提交（见分支 `git log -3`）
 9. 测试运行结果（见 §4）。
 10. 未解决问题清单（见 §5）。
