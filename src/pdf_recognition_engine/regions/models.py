@@ -1,0 +1,244 @@
+"""Unified OCR region and adapter result models (V1.1 P1.2)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Protocol
+
+PROVIDER_STAGES = ("raw_ocr", "postprocessed_parser_output", "native_extraction", "unknown")
+GRANULARITIES = ("character", "line", "block", "cell", "table", "page")
+COORDINATE_SYSTEMS = (
+    "pixel_top_left",
+    "normalized_0_1",
+    "normalized_0_1000",
+    "pdf_point",
+    "unknown",
+)
+COORDINATE_FRAMES = (
+    "source_page",
+    "ocr_input_image",
+    "rectified_page",
+    "provider_rendered_page",
+    "unknown",
+)
+SCORE_STATUSES = ("available", "partially_available", "not_provided", "not_applicable")
+ALIGNMENT_STATUSES = ("verified", "unverified", "not_applicable")
+PAGE_NUMBER_SOURCES = ("caller_assigned", "provider_page_idx", "page_array_index")
+
+
+@dataclass(frozen=True)
+class PageContext:
+    """Geometry and provenance of the source page handed to an adapter."""
+
+    page_number: int
+    page_width_pt: float
+    page_height_pt: float
+    pixel_width: int
+    pixel_height: int
+    render_dpi: float | None = None
+    rotation: int = 0
+    source_type: str = "scanned_pdf"
+    source_page_asset_id: str | None = None
+    ocr_input_asset_id: str | None = None
+    ocr_input_width: int | None = None
+    ocr_input_height: int | None = None
+    provider_payload_asset_id: str | None = None
+    asset_path_map: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def effective_dpi(self) -> float | None:
+        if self.render_dpi:
+            return float(self.render_dpi)
+        if self.page_width_pt > 0:
+            return self.pixel_width / self.page_width_pt * 72.0
+        return None
+
+    @property
+    def ocr_input_matches_render(self) -> bool:
+        if not self.ocr_input_width or not self.ocr_input_height:
+            return True
+        return (self.ocr_input_width, self.ocr_input_height) == (
+            self.pixel_width,
+            self.pixel_height,
+        )
+
+    def with_ocr_input_size(self, width: int | None, height: int | None) -> "PageContext":
+        return PageContext(
+            page_number=self.page_number,
+            page_width_pt=self.page_width_pt,
+            page_height_pt=self.page_height_pt,
+            pixel_width=self.pixel_width,
+            pixel_height=self.pixel_height,
+            render_dpi=self.render_dpi,
+            rotation=self.rotation,
+            source_type=self.source_type,
+            source_page_asset_id=self.source_page_asset_id,
+            ocr_input_asset_id=self.ocr_input_asset_id,
+            ocr_input_width=width,
+            ocr_input_height=height,
+            provider_payload_asset_id=self.provider_payload_asset_id,
+            asset_path_map=self.asset_path_map,
+        )
+
+    def with_payload_asset(self, asset_id: str | None) -> "PageContext":
+        return PageContext(
+            page_number=self.page_number,
+            page_width_pt=self.page_width_pt,
+            page_height_pt=self.page_height_pt,
+            pixel_width=self.pixel_width,
+            pixel_height=self.pixel_height,
+            render_dpi=self.render_dpi,
+            rotation=self.rotation,
+            source_type=self.source_type,
+            source_page_asset_id=self.source_page_asset_id,
+            ocr_input_asset_id=self.ocr_input_asset_id,
+            ocr_input_width=self.ocr_input_width,
+            ocr_input_height=self.ocr_input_height,
+            provider_payload_asset_id=asset_id,
+            asset_path_map=self.asset_path_map,
+        )
+
+
+def provider_bbox_dict(
+    *,
+    fmt: str,
+    coordinates: Any,
+    coordinate_system: str,
+    coordinate_frame: str,
+    source_field: str | None = None,
+    page_width_pt: float | None = None,
+    page_height_pt: float | None = None,
+    image_width: int | None = None,
+    image_height: int | None = None,
+    source_transform_id: str | None = None,
+) -> dict[str, Any]:
+    """Build a ``providerBBox`` dictionary, retaining the raw provider values."""
+
+    payload: dict[str, Any] = {
+        "format": fmt,
+        "coordinates": coordinates,
+        "coordinate_system": coordinate_system,
+        "coordinate_frame": coordinate_frame,
+    }
+    if source_field:
+        payload["source_field"] = source_field
+    if page_width_pt is not None:
+        payload["page_width_pt"] = page_width_pt
+    if page_height_pt is not None:
+        payload["page_height_pt"] = page_height_pt
+    if image_width is not None:
+        payload["image_width"] = image_width
+    if image_height is not None:
+        payload["image_height"] = image_height
+    if source_transform_id:
+        payload["source_transform_id"] = source_transform_id
+    return payload
+
+
+@dataclass
+class TextRegion:
+    """Provider-neutral text region with raw and unified coordinates."""
+
+    region_id: str
+    page_number: int
+    provider: str
+    provider_stage: str
+    granularity: str
+    text: str
+    score_status: str
+    bbox: dict[str, Any] | None = None
+    provider_bbox: dict[str, Any] | None = None
+    page_number_source: str = "caller_assigned"
+    provider_version: str | None = None
+    api_version: str | None = None
+    model: str | None = None
+    recognition_score: float | None = None
+    detection_score: float | None = None
+    source_fields: dict[str, str] = field(default_factory=dict)
+    provider_internal_scores: Any = None
+    source_asset_id: str | None = None
+    provider_payload_asset_id: str | None = None
+    alignment_status: str = "not_applicable"
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "region_id": self.region_id,
+            "page_number": self.page_number,
+            "page_number_source": self.page_number_source,
+            "provider": self.provider,
+            "provider_stage": self.provider_stage,
+            "granularity": self.granularity,
+            "text": self.text,
+            "bbox": self.bbox,
+            "provider_bbox": self.provider_bbox,
+            "recognition_score": self.recognition_score,
+            "detection_score": self.detection_score,
+            "score_status": self.score_status,
+            "source_fields": dict(self.source_fields),
+            "provider_payload_asset_id": self.provider_payload_asset_id,
+            "alignment_status": self.alignment_status,
+        }
+        for key in (
+            "provider_version",
+            "api_version",
+            "model",
+            "provider_internal_scores",
+            "source_asset_id",
+        ):
+            value = getattr(self, key)
+            if value is not None:
+                payload[key] = value
+        return payload
+
+
+@dataclass
+class AdapterResult:
+    """Structured output of one provider adapter for one page."""
+
+    provider: str
+    adapter_name: str
+    adapter_version: str
+    provider_version: str | None
+    api_version: str | None
+    model: str | None
+    provider_stage: str
+    page_number: int
+    page_number_source: str
+    raw_text: str | None = None
+    provider_text: list[str] = field(default_factory=list)
+    regions: list[TextRegion] = field(default_factory=list)
+    blocks: list[dict[str, Any]] = field(default_factory=list)
+    raw_payload_asset_id: str | None = None
+    raw_payload_sha256: str | None = None
+    raw_payload_bytes: int | None = None
+    provider_config: dict[str, Any] = field(default_factory=dict)
+    provider_internal_scores: dict[str, Any] | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+    status: str = "success"
+
+    def to_metadata(self) -> dict[str, Any]:
+        """Adapter provenance that is safe to embed in processing attempts."""
+
+        return {
+            "adapter_name": self.adapter_name,
+            "adapter_version": self.adapter_version,
+            "provider_version": self.provider_version,
+            "api_version": self.api_version,
+            "model": self.model,
+            "provider_stage": self.provider_stage,
+            "page_number_source": self.page_number_source,
+            "raw_payload_asset_id": self.raw_payload_asset_id,
+            "raw_payload_sha256": self.raw_payload_sha256,
+            "raw_payload_bytes": self.raw_payload_bytes,
+            "raw_text_available": self.raw_text is not None,
+            "region_count": len(self.regions),
+            "provider_config": self.provider_config,
+        }
+
+
+class OcrProviderAdapter(Protocol):
+    adapter_name: str
+    adapter_version: str
+
+    def parse(self, raw_payload: bytes, context: PageContext) -> AdapterResult: ...

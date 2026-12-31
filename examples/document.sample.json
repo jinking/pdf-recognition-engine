@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0.0",
+  "document": {
+    "document_id": "doc_01",
+    "source_name": "sample.pdf",
+    "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "source_mime_type": "application/pdf",
+    "source_type": "pdf",
+    "page_count": 1,
+    "language": [
+      "zh-CN"
+    ],
+    "status": "completed"
+  },
+  "pages": [
+    {
+      "page_number": 1,
+      "page_width": 595.0,
+      "page_height": 842.0,
+      "rotation": 0,
+      "coordinate_system": "top_left_pdf_point",
+      "source_type": "native_pdf",
+      "route": "native_pdf",
+      "status": "completed",
+      "blocks": [
+        {
+          "block_id": "p1_b1",
+          "type": "heading",
+          "text": "项目说明",
+          "bbox": [
+            50.0,
+            60.0,
+            300.0,
+            90.0
+          ],
+          "reading_order": 1,
+          "provider": "pymupdf",
+          "warnings": []
+        }
+      ],
+      "quality": {
+        "text_completeness_status": "pass",
+        "structure_status": "pass",
+        "reading_order_status": "pass",
+        "table_status": "not_applicable",
+        "needs_review": false,
+        "warnings": []
+      },
+      "processing_attempts": []
+    }
+  ],
+  "processing": {
+    "engine_version": "1.0.0",
+    "routing_rules_version": "1.0.0"
+  },
+  "quality_summary": {
+    "status": "pass",
+    "pages_passed": 1,
+    "pages_failed": 0,
+    "pages_needing_review": 0
+  },
+  "assets": []
+}

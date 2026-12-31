@@ -1,0 +1,15 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+output/
+benchmark-results/
+benchmarks/*.local.json
+dist/
+build/
+*.egg-info/
+/.workbuddy/
+/audit/
+.DS_Store
