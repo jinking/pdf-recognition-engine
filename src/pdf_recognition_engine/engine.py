@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import tempfile
 import time
 from collections.abc import Mapping
@@ -18,7 +19,15 @@ from .evidence import load_provider_index, verify_asset_consistency
 from .ingestion import IngestedDocument, PageAsset, ingest_file
 from .markdown import render_markdown
 from .native_pdf import extract_native_page
-from .output import build_document_json, page_quality, timestamp
+from .output import (
+    ARTIFACT_STATE_PROCESSING,
+    ARTIFACT_STATE_PUBLISHED,
+    ARTIFACT_STATE_VALIDATED,
+    build_document_json,
+    page_quality,
+    timestamp,
+    verify_manifest_artifacts,
+)
 from .preflight import (
     FEATURE_VERSION,
     analyze_image_page,
@@ -27,6 +36,7 @@ from .preflight import (
 )
 from .providers.base import DocumentProvider, PageInput, ProviderError, ProviderResult
 from .providers.factory import build_providers
+from .regions import PageContext, assess_page_geometry, verify_page_geometry
 from .routing import ROUTING_RULES_VERSION, RouteDecision, escalation_route, route_page
 from .utils import atomic_write, sha256_bytes, sha256_file, stable_hash
 from .validation import validate_document
@@ -56,21 +66,52 @@ def run_document(
         work_dir = Path(work_name)
         ingested = ingest_file(source_path, work_dir, config.render_dpi, password)
         document_id = f"doc_{ingested.source_sha256[:20]}"
-        target = Path(output_dir) / document_id
-        target.mkdir(parents=True, exist_ok=True, mode=0o700)
+        output_root = Path(output_dir)
+        output_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        target = output_root / document_id
+        staging = output_root / f".{document_id}.staging"
+        previous = output_root / f".{document_id}.previous"
+        _recover_interrupted_publish(target, staging, previous)
+        if not resume and staging.exists():
+            # Keep an earlier interrupted checkpoint instead of deleting it.
+            _archive_stale_checkpoint(output_root, document_id, staging)
+
+        previous_document_path: Path | None = None
+        seed_root: Path | None = None
+        if resume:
+            if (staging / "document.json").exists():
+                previous_document_path = staging / "document.json"
+            elif (staging / "checkpoint.document.json").exists():
+                previous_document_path = staging / "checkpoint.document.json"
+            elif (target / "document.json").exists():
+                previous_document_path = target / "document.json"
+                seed_root = target
+        if seed_root is not None:
+            _seed_staging_from_target(seed_root, staging)
+        staging.mkdir(parents=True, exist_ok=True, mode=0o700)
 
         old_pages: dict[int, dict[str, Any]] = {}
         old_fingerprints: dict[int, str] = {}
         all_assets: dict[str, dict[str, Any]] = {}
-        existing_document_path = target / "document.json"
-        if resume and existing_document_path.exists():
+        if previous_document_path is not None:
             try:
-                previous = json.loads(existing_document_path.read_text(encoding="utf-8"))
-                if previous.get("document", {}).get("source_sha256") == ingested.source_sha256:
-                    stored_assets = previous.get("assets", [])
-                    assets_valid = all(_stored_asset_is_valid(target, item) for item in stored_assets)
+                previous_document = json.loads(
+                    previous_document_path.read_text(encoding="utf-8")
+                )
+                if (
+                    previous_document.get("document", {}).get("source_sha256")
+                    == ingested.source_sha256
+                ):
+                    stored_assets = previous_document.get("assets", [])
+                    assets_valid = all(
+                        _stored_asset_is_valid(staging, item)
+                        for item in stored_assets
+                    )
                     if assets_valid:
-                        old_pages = {page["page_number"]: page for page in previous.get("pages", [])}
+                        old_pages = {
+                            page["page_number"]: page
+                            for page in previous_document.get("pages", [])
+                        }
                         all_assets = {
                             item["path"]: item
                             for item in stored_assets
@@ -78,7 +119,9 @@ def run_document(
                         }
                         old_fingerprints = {
                             int(item["page_number"]): item["input_sha256"]
-                            for item in previous.get("processing", {}).get("pages", [])
+                            for item in previous_document.get("processing", {}).get(
+                                "pages", []
+                            )
                             if "input_sha256" in item
                         }
             except (OSError, ValueError, KeyError, TypeError):
@@ -126,10 +169,38 @@ def run_document(
                 )
                 page_render_asset = _persist_page_render(
                     page_asset,
-                    target / "assets",
+                    staging / "assets",
                     is_ocr_page=decision.route != "native_pdf",
                 )
                 all_assets[page_render_asset["path"]] = page_render_asset
+                geometry_context = PageContext(
+                    page_number=page_asset.page_number,
+                    page_width_pt=page_asset.page_width,
+                    page_height_pt=page_asset.page_height,
+                    pixel_width=page_asset.pixel_width,
+                    pixel_height=page_asset.pixel_height,
+                    render_dpi=page_asset.render_dpi,
+                    rotation=page_asset.rotation,
+                    source_type=page_asset.source_type,
+                    source_page_asset_id=page_render_asset["asset_id"],
+                    ocr_input_asset_id=page_render_asset["asset_id"],
+                )
+                geometry_warnings = verify_page_geometry(geometry_context)
+                geometry_assessment = assess_page_geometry(geometry_context)
+                geometry_context = PageContext(
+                    page_number=page_asset.page_number,
+                    page_width_pt=page_asset.page_width,
+                    page_height_pt=page_asset.page_height,
+                    pixel_width=page_asset.pixel_width,
+                    pixel_height=page_asset.pixel_height,
+                    render_dpi=page_asset.render_dpi,
+                    rotation=page_asset.rotation,
+                    source_type=page_asset.source_type,
+                    source_page_asset_id=page_render_asset["asset_id"],
+                    ocr_input_asset_id=page_render_asset["asset_id"],
+                )
+                geometry_warnings = verify_page_geometry(geometry_context)
+                geometry_assessment = assess_page_geometry(geometry_context)
                 previous_page = old_pages.get(page_asset.page_number)
                 if (
                     previous_page
@@ -153,7 +224,7 @@ def run_document(
                         provider_map,
                         config,
                         page_index=page_asset.page_number - 1,
-                        assets_dir=target / "assets",
+                        assets_dir=staging / "assets",
                         page_render_asset_id=page_render_asset["asset_id"],
                     )
                 for asset in page_record.pop("assets", []):
@@ -161,7 +232,7 @@ def run_document(
                 # The provider index is the process level registry of raw
                 # payloads: it keeps evidence of failed and superseded
                 # attempts that never reached the final provider result.
-                for asset in load_provider_index(target):
+                for asset in load_provider_index(staging):
                     all_assets[asset["path"]] = asset
                 page_record["page_number"] = page_asset.page_number
                 page_record["page_width"] = page_asset.page_width
@@ -172,6 +243,8 @@ def run_document(
                 page_record["route"] = page_record.get("route", decision.route)
                 page_record["render_dpi"] = page_asset.render_dpi
                 page_record["source_page_asset_id"] = page_render_asset["asset_id"]
+                page_record["page_geometry"] = geometry_assessment.as_dict()
+                page_record["page_geometry"] = geometry_assessment.as_dict()
                 if page_render_asset["type"] == "ocr_input_image":
                     page_record["ocr_input_asset_id"] = page_render_asset["asset_id"]
                     page_record["source_transform_status"] = "identity"
@@ -192,6 +265,8 @@ def run_document(
                         "render": page_asset.transform,
                         "preflight": features,
                         "route_decision": decision.as_dict(),
+                        "page_geometry": geometry_assessment.as_dict(),
+                        "geometry_warnings": geometry_warnings,
                     }
                 )
                 for attempt in page_record.get("processing_attempts", []):
@@ -220,8 +295,17 @@ def run_document(
                     provider_versions=list(all_provider_versions.values()),
                     assets=list(all_assets.values()),
                 )
-                # Write a checkpoint after every input page; failed pages remain explicit.
-                _write_artifacts(target, document_json, ingested, config)
+                # Write a checkpoint after every input page; failed pages remain
+                # explicit and the checkpoint is never a published deliverable.
+                _write_artifacts(
+                    staging,
+                    document_json,
+                    ingested,
+                    config,
+                    artifact_state=ARTIFACT_STATE_PROCESSING,
+                    checkpoint=True,
+                    prefix="checkpoint.",
+                )
         finally:
             if pdf_document is not None:
                 pdf_document.close()
@@ -240,13 +324,36 @@ def run_document(
         )
         schema_errors = validate_document(final_document, schema_path)
         if schema_errors:
+            # The validated target (if any) and the previous checkpoint stay
+            # untouched; no document.json is written for an invalid document.
             raise ValueError("Canonical document failed JSON Schema validation: " + "; ".join(schema_errors))
-        asset_problems = verify_asset_consistency(target, final_document.get("assets", []))
+        asset_problems = verify_asset_consistency(staging, final_document.get("assets", []))
         if asset_problems:
             raise ValueError(
                 "Asset consistency check failed: " + "; ".join(asset_problems)
             )
-        _write_artifacts(target, final_document, ingested, config)
+        _write_artifacts(
+            staging,
+            final_document,
+            ingested,
+            config,
+            artifact_state=ARTIFACT_STATE_VALIDATED,
+        )
+        manifest_path = staging / "manifest.json"
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            _remove_candidate_artifacts(staging)
+            raise ValueError(f"Manifest verification failed: {type(exc).__name__}") from exc
+        manifest_problems = verify_manifest_artifacts(
+            staging, manifest, expected_state=ARTIFACT_STATE_VALIDATED
+        )
+        if manifest_problems:
+            _remove_candidate_artifacts(staging)
+            raise ValueError(
+                "Manifest verification failed: " + "; ".join(manifest_problems)
+            )
+        _publish_staging(staging, target, previous)
         return final_document
 
 
@@ -670,7 +777,19 @@ def _call_provider(
             if attempt_index + 1 < retries:
                 time.sleep(settings.retry_backoff_seconds * (2**attempt_index))
         except Exception as exc:
-            attempts.append(_failed_attempt(provider_name, task_type, asset, started, wall_start, type(exc).__name__))
+            attempts.append(
+                _failed_attempt(
+                    provider_name,
+                    task_type,
+                    asset,
+                    started,
+                    wall_start,
+                    type(exc).__name__,
+                    raw_payload_asset_id=getattr(exc, "raw_payload_asset_id", None),
+                    raw_payload_sha256=getattr(exc, "raw_payload_sha256", None),
+                    raw_payload_bytes=getattr(exc, "raw_payload_bytes", None),
+                )
+            )
             logger.error("Provider adapter raised an unexpected error: provider=%s code=%s", provider_name, type(exc).__name__)
             return None
     return None
@@ -815,16 +934,30 @@ def _adapter_versions(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [seen[key] for key in sorted(seen)]
 
 
-def _write_artifacts(target: Path, document: dict[str, Any], ingested: IngestedDocument, settings: Settings) -> None:
+def _write_artifacts(
+    root: Path,
+    document: dict[str, Any],
+    ingested: IngestedDocument,
+    settings: Settings,
+    *,
+    artifact_state: str,
+    checkpoint: bool = False,
+    prefix: str = "",
+) -> dict[str, Any]:
     public_document = {key: value for key, value in document.items() if not key.startswith("_")}
+    document_name = f"{prefix}document.json"
+    markdown_name = f"{prefix}document.md"
+    manifest_name = f"{prefix}manifest.json"
     json_bytes = (json.dumps(public_document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     markdown_bytes = render_markdown(public_document).encode("utf-8")
-    atomic_write(target / "document.json", json_bytes)
-    atomic_write(target / "document.md", markdown_bytes)
-    manifest = {
+    atomic_write(root / document_name, json_bytes)
+    atomic_write(root / markdown_name, markdown_bytes)
+    manifest: dict[str, Any] = {
         "manifest_version": MANIFEST_VERSION,
         "schema_version": public_document.get("schema_version"),
         "document_id": public_document["document"]["document_id"],
+        "artifact_state": artifact_state,
+        "checkpoint": checkpoint,
         "source_name": ingested.path.name,
         "source_sha256": ingested.source_sha256,
         "source_size_bytes": ingested.path.stat().st_size,
@@ -863,16 +996,143 @@ def _write_artifacts(target: Path, document: dict[str, Any], ingested: IngestedD
         "document_status": public_document["document"]["status"],
         "adapters": _adapter_versions(public_document.get("pages", [])),
         "artifacts": {
-            "document.json": sha256_bytes(json_bytes),
-            "document.md": sha256_bytes(markdown_bytes),
+            document_name: sha256_bytes(json_bytes),
+            markdown_name: sha256_bytes(markdown_bytes),
             "assets": [
                 {"path": asset["path"], "sha256": asset.get("sha256")}
                 for asset in public_document.get("assets", [])
             ],
         },
     }
+    if artifact_state in {ARTIFACT_STATE_VALIDATED, ARTIFACT_STATE_PUBLISHED}:
+        manifest["validated_at"] = timestamp()
     manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
-    atomic_write(target / "manifest.json", manifest_bytes)
+    atomic_write(root / manifest_name, manifest_bytes)
+    return manifest
+
+
+def _manifest_artifact_state(root: Path) -> str | None:
+    try:
+        manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    state = manifest.get("artifact_state") if isinstance(manifest, dict) else None
+    return state if isinstance(state, str) else None
+
+
+def _finalize_validated_target(target: Path, previous: Path | None) -> None:
+    """Mark a fully validated target directory as published after recovery."""
+
+    problems: list[str] = []
+    try:
+        manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        manifest = None
+        problems.append(f"manifest is missing or unreadable ({type(exc).__name__})")
+    if manifest is not None:
+        problems.extend(
+            verify_manifest_artifacts(
+                target, manifest, expected_state=ARTIFACT_STATE_VALIDATED
+            )
+        )
+    try:
+        document = json.loads((target / "document.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        document = None
+        problems.append(f"document.json is missing or unreadable ({type(exc).__name__})")
+    if document is not None:
+        problems.extend(
+            verify_asset_consistency(target, document.get("assets", []))
+        )
+    if problems:
+        if previous is not None and previous.exists():
+            shutil.rmtree(target, ignore_errors=True)
+            previous.rename(target)
+        raise ValueError(
+            "Interrupted publish recovery failed validation: " + "; ".join(problems)
+        )
+    _mark_published(target)
+    if previous is not None and previous.exists():
+        shutil.rmtree(previous, ignore_errors=True)
+
+
+def _mark_published(target: Path) -> None:
+    manifest_path = target / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["artifact_state"] = ARTIFACT_STATE_PUBLISHED
+    manifest["published_at"] = timestamp()
+    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    atomic_write(manifest_path, manifest_bytes)
+
+
+def _recover_interrupted_publish(target: Path, staging: Path, previous: Path) -> None:
+    """Finish or roll back a directory swap interrupted between renames."""
+
+    if previous.exists():
+        if not target.exists():
+            previous.rename(target)
+        elif _manifest_artifact_state(target) == ARTIFACT_STATE_VALIDATED:
+            _finalize_validated_target(target, previous)
+        else:
+            shutil.rmtree(previous, ignore_errors=True)
+    if target.exists() and _manifest_artifact_state(target) == ARTIFACT_STATE_VALIDATED:
+        _finalize_validated_target(target, None)
+
+
+def _publish_staging(staging: Path, target: Path, previous: Path) -> None:
+    """Atomically promote a validated staging directory to the final target."""
+
+    if previous.exists():
+        shutil.rmtree(previous, ignore_errors=True)
+    moved_old_target = False
+    if target.exists():
+        target.rename(previous)
+        moved_old_target = True
+    try:
+        _install_staging_directory(staging, target)
+    except Exception:
+        if moved_old_target and previous.exists() and not target.exists():
+            previous.rename(target)
+        raise
+    _mark_published(target)
+    if previous.exists():
+        shutil.rmtree(previous, ignore_errors=True)
+
+
+def _install_staging_directory(staging: Path, target: Path) -> None:
+    staging.rename(target)
+
+
+def _remove_candidate_artifacts(root: Path) -> None:
+    for name in ("document.json", "document.md", "manifest.json"):
+        (root / name).unlink(missing_ok=True)
+
+
+def _archive_stale_checkpoint(output_root: Path, document_id: str, staging: Path) -> None:
+    archive_root = output_root / ".checkpoints"
+    archive_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    staging.rename(archive_root / f"{document_id}-{time.time_ns()}")
+
+
+def _seed_staging_from_target(source_root: Path, staging: Path) -> None:
+    staging.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for directory_name in ("assets", "provider"):
+        source_dir = source_root / directory_name
+        if source_dir.is_dir() and not source_dir.is_symlink():
+            _copy_directory_tree(source_dir, staging / directory_name)
+
+
+def _copy_directory_tree(source: Path, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for entry in sorted(source.iterdir()):
+        if entry.is_symlink():
+            continue
+        destination_entry = destination / entry.name
+        if entry.is_dir():
+            _copy_directory_tree(entry, destination_entry)
+        elif entry.is_file():
+            destination_entry.write_bytes(entry.read_bytes())
+            destination_entry.chmod(0o600)
 
 
 def _unprocessed_page_stubs(remaining: list[PageAsset]) -> list[dict[str, Any]]:

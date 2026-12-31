@@ -103,6 +103,52 @@ class MinerUProvider:
             model=self.settings.mineru_mode,
             task_type=task_type,
         )
+
+        def _attach_raw(exc: ProviderError) -> None:
+            if raw_asset is not None:
+                exc.attach_raw_payload(
+                    raw_asset.get("asset_id"),
+                    raw_asset.get("sha256"),
+                    raw_asset.get("bytes"),
+                )
+
+        try:
+            return self._parse_archived_zip(
+                zip_bytes,
+                raw_asset,
+                raw_warnings,
+                page,
+                task_type,
+                str(batch_id),
+                result_entry,
+                data_id,
+            )
+        except ProviderError as exc:
+            # ZIP integrity checks, member checks, image extraction, JSON
+            # parsing, adapter parsing and result conversion failures all keep
+            # the original raw archive linked to the failed attempt.
+            _attach_raw(exc)
+            raise
+        except Exception as exc:  # noqa: BLE001 - preserve evidence on any failure
+            error = ProviderError(
+                self.provider_name,
+                "post_download_processing_failed",
+                "MinerU result archive was archived but post-download processing failed",
+            )
+            _attach_raw(error)
+            raise error from exc
+
+    def _parse_archived_zip(
+        self,
+        zip_bytes: bytes,
+        raw_asset: dict[str, Any] | None,
+        raw_warnings: list[str],
+        page: PageInput,
+        task_type: str,
+        batch_id: str,
+        result_entry: dict[str, Any],
+        data_id: str,
+    ) -> ProviderResult:
         assets, asset_path_map, asset_warnings = extract_mineru_assets(
             zip_bytes, page, page.assets_dir
         )
@@ -111,14 +157,7 @@ class MinerUProvider:
             payload_asset_id=raw_asset["asset_id"] if raw_asset is not None else None,
             asset_path_map=asset_path_map,
         )
-        try:
-            adapter_result = MinerUCloudV4Adapter().parse(zip_bytes, context)
-        except ProviderError as exc:
-            if raw_asset is not None:
-                exc.attach_raw_payload(
-                    raw_asset.get("asset_id"), raw_asset.get("sha256"), raw_asset.get("bytes")
-                )
-            raise
+        adapter_result = MinerUCloudV4Adapter().parse(zip_bytes, context)
         zip_hash = hashlib.sha256(zip_bytes).hexdigest()
         adapter_result.raw_payload_sha256 = zip_hash
         adapter_result.raw_payload_bytes = len(zip_bytes)
@@ -144,7 +183,7 @@ class MinerUProvider:
             provider_internal_scores=adapter_result.provider_internal_scores,
             adapter_extra=dict(adapter_result.extra),
             metadata={
-                "remote_batch_id": str(batch_id),
+                "remote_batch_id": batch_id,
                 "remote_task_id": str(result_entry.get("task_id") or data_id),
                 "remote_cleanup_status": "not_documented_no_delete_endpoint",
             },

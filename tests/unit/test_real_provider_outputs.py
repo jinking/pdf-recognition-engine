@@ -185,7 +185,7 @@ def test_real_mineru_cloud_v4_all_six_pages() -> None:
             assert region.provider_bbox["coordinate_frame"] == "source_page"
             assert region.provider_bbox["coordinates"] == item["bbox"]
             assert region.bbox["coordinate_system"] == "pixel_top_left"
-            assert region.bbox["coordinate_frame"] == "source_page"
+            assert region.bbox["coordinate_frame"] == "provider_rendered_page"
             expected = [
                 item["bbox"][0] / 1000.0 * page["pixel_width"],
                 item["bbox"][1] / 1000.0 * page["pixel_height"],

@@ -3,12 +3,25 @@
 The byte-for-byte provider response is archived before any parsing happens.
 Downstream TextRegions, scores and coordinates always reference this archive so
 that evidence never depends on an in-memory parse result.
+
+P1.7 post-merge review hardening:
+
+* the provider index is always repaired when the payload file is reused, so a
+  crash between writing the file and updating the index can no longer leave an
+  unindexed raw payload;
+* consistency is checked bidirectionally (index <-> document assets <-> disk)
+  including metadata fields, duplicates, missing files, tampering, path
+  escape and symlinks;
+* a corrupt index is never silently treated as empty: it either fails
+  explicitly or is recovered from trusted document assets and verified disk
+  files with a recorded recovery event.
 """
 
 from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -22,6 +35,43 @@ PROVIDER_INDEX_VERSION = "1.0.0"
 
 _PROVIDER_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 _SUFFIX_PATTERN = re.compile(r"^\.[a-z0-9]+$")
+_SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+_REQUIRED_ENTRY_FIELDS = (
+    "asset_id",
+    "type",
+    "path",
+    "sha256",
+    "bytes",
+    "page_number",
+    "provider",
+)
+_COMPARED_ENTRY_FIELDS = (
+    "asset_id",
+    "type",
+    "kind",
+    "path",
+    "sha256",
+    "bytes",
+    "page_number",
+    "provider",
+    "api_version",
+    "model",
+    "task_type",
+)
+
+
+class ProviderEvidenceError(ValueError):
+    """Raised when provider evidence is corrupt or cannot be safely updated."""
+
+
+@dataclass
+class ProviderIndexState:
+    state: str  # "missing" | "ok" | "corrupt"
+    entries: list[dict[str, Any]] = field(default_factory=list)
+    repair_log: list[dict[str, Any]] = field(default_factory=list)
+    recovery: dict[str, Any] | None = None
+    error: str | None = None
 
 
 def archive_provider_payload(
@@ -41,6 +91,8 @@ def archive_provider_payload(
     Returns ``(asset_record, warnings)``.  The archive is immutable: an existing
     canonical file is reused when its bytes match, and a content-suffixed file
     is written when a rerun produced different bytes for the same page.
+    Regardless of whether the file is new or reused, its index record is
+    guaranteed to exist and match the archived bytes.
     """
 
     if asset_type not in RAW_PROVIDER_ASSET_TYPES:
@@ -55,41 +107,69 @@ def archive_provider_payload(
     if document_dir is None:
         return None, ["Raw provider payload was not archived: no document directory was configured"]
 
+    root = Path(document_dir)
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
     digest = sha256_bytes(payload)
-    archive_dir = Path(document_dir) / PROVIDER_ARCHIVE_DIRNAME / provider
+    archive_dir = root / PROVIDER_ARCHIVE_DIRNAME / provider
+    archive_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     canonical_name = f"page-{page_number:04d}{normalized_suffix}"
     canonical_path = archive_dir / canonical_name
-    reused = False
+    _ensure_within_root(root, canonical_path)
+
+    target_path: Path
     if canonical_path.exists():
-        if canonical_path.is_file() and sha256_file(canonical_path) == digest:
+        if canonical_path.is_file() and _path_is_plain_file(root, canonical_path) and sha256_file(canonical_path) == digest:
             target_path = canonical_path
-            reused = True
         else:
-            target_path = archive_dir / f"page-{page_number:04d}-{digest[:12]}{normalized_suffix}"
+            target_path = archive_dir / (
+                f"page-{page_number:04d}-{digest[:12]}{normalized_suffix}"
+            )
     else:
         target_path = canonical_path
 
+    _ensure_within_root(root, target_path)
     if not target_path.exists():
         atomic_write(target_path, payload)
-    elif not reused and sha256_file(target_path) != digest:
-        target_path = archive_dir / f"page-{page_number:04d}-{digest[:12]}-{digest[12:16]}{normalized_suffix}"
-        atomic_write(target_path, payload)
+    elif target_path.is_file() and sha256_file(target_path) == digest:
+        pass
     else:
-        reused = True
+        # Extremely unlikely digest-prefix collision: keep extending the suffix.
+        for length in (16, 20, 24, 32, 64):
+            alternative = archive_dir / (
+                f"page-{page_number:04d}-{digest[: length]}{normalized_suffix}"
+            )
+            _ensure_within_root(root, alternative)
+            if alternative.exists() and sha256_file(alternative) != digest:
+                continue
+            if not alternative.exists():
+                atomic_write(alternative, payload)
+            target_path = alternative
+            break
+        else:  # pragma: no cover - SHA-256 collision guard
+            raise ProviderEvidenceError("Could not allocate a unique archive file name")
 
-    root = Path(document_dir)
+    if sha256_file(target_path) != digest:
+        raise ProviderEvidenceError(
+            "Archived provider payload bytes do not match the archive digest"
+        )
+
     relative_path = target_path.relative_to(root).as_posix()
     index_path = root / PROVIDER_ARCHIVE_DIRNAME / PROVIDER_INDEX_FILENAME
-    existing_entries, index_warnings = _load_provider_index(index_path)
-    previous = next(
-        (
-            item
-            for item in existing_entries
-            if item.get("asset_id") == relative_path and item.get("sha256") == digest
-        ),
-        None,
-    )
-    asset = {
+    index_state = _read_provider_index(index_path)
+    if index_state.state == "corrupt":
+        raise ProviderEvidenceError(
+            "Provider raw payload index is corrupt and cannot be safely updated: "
+            f"{index_state.error}"
+        )
+    warnings: list[str] = []
+    repairs = list(index_state.repair_log)
+    entries = list(index_state.entries)
+
+    previous_entries = [
+        item for item in entries if item.get("asset_id") == relative_path
+    ]
+    previous = previous_entries[0] if previous_entries else None
+    asset: dict[str, Any] = {
         "asset_id": relative_path,
         "type": asset_type,
         # V1.0 asset schema compatibility: `kind` mirrors `type`.
@@ -104,25 +184,62 @@ def archive_provider_payload(
         "task_type": task_type,
         "archived_at": previous.get("archived_at") if previous else _timestamp(),
     }
-    warnings: list[str] = list(index_warnings)
-    if not reused:
-        warnings.extend(_update_provider_index(index_path, existing_entries, asset))
+    if len(previous_entries) > 1:
+        warnings.append(
+            f"Provider index contained duplicate entries for {relative_path}; they were consolidated"
+        )
+        repairs.append(
+            _repair_event("duplicate_entry_removed", relative_path, "duplicate entries consolidated")
+        )
+    if previous is not None and _entry_core(previous) != _entry_core(asset):
+        warnings.append(
+            f"Provider index entry for {relative_path} did not match the archived payload and was repaired"
+        )
+        repairs.append(
+            _repair_event(
+                "entry_repaired",
+                relative_path,
+                "index fields did not match the archived payload on disk",
+            )
+        )
+
+    needs_update = (
+        previous is None
+        or len(previous_entries) != 1
+        or _entry_core(previous) != _entry_core(asset)
+    )
+    if needs_update:
+        warnings.extend(
+            _update_provider_index(index_path, entries, asset, repair_log=repairs)
+        )
     return asset, warnings
 
 
-def load_provider_index(document_dir: Path | None) -> list[dict[str, Any]]:
+def load_provider_index(
+    document_dir: Path | None, *, strict: bool = True
+) -> list[dict[str, Any]]:
     """Return every raw provider payload archived for this document.
 
     The index is the process level registry of provider evidence: it keeps
     entries for successful, partial, failed and escalated attempts alike, so a
     payload is never lost when a later provider supersedes an earlier one.
+
+    A corrupt index is never silently treated as empty.  With ``strict=True``
+    it raises :class:`ProviderEvidenceError`; with ``strict=False`` it returns
+    an empty list for introspection only.
     """
 
     if document_dir is None:
         return []
     index_path = Path(document_dir) / PROVIDER_ARCHIVE_DIRNAME / PROVIDER_INDEX_FILENAME
-    entries, _ = _load_provider_index(index_path)
-    return entries
+    state = _read_provider_index(index_path)
+    if state.state == "corrupt":
+        if strict:
+            raise ProviderEvidenceError(
+                "Provider raw payload index is corrupt: " f"{state.error}"
+            )
+        return []
+    return state.entries
 
 
 def verify_asset_consistency(
@@ -131,17 +248,24 @@ def verify_asset_consistency(
     """Cross-check document assets, the provider index and the files on disk.
 
     Returns one message per inconsistency.  An empty list means the asset
-    chain is complete and consistent.
+    chain is complete and consistent.  Checks are bidirectional:
+
+    * document assets -> disk, provider index (all metadata fields);
+    * provider index -> document assets and disk;
+    * duplicate entries / duplicate asset ids;
+    * missing files, tampered files, path escapes and symlinks;
+    * orphan provider files on disk;
+    * corrupt index recovery from trusted document assets + verified files.
     """
 
     problems: list[str] = []
     if document_dir is None:
         return problems
     root = Path(document_dir)
+    index_path = root / PROVIDER_ARCHIVE_DIRNAME / PROVIDER_INDEX_FILENAME
+
+    assets_by_id: dict[str, dict[str, Any]] = {}
     seen_ids: set[str] = set()
-    index_entries = {
-        str(entry.get("asset_id")): entry for entry in load_provider_index(root)
-    }
     for asset in assets:
         asset_id = str(asset.get("asset_id") or "")
         path_value = str(asset.get("path") or "")
@@ -151,12 +275,13 @@ def verify_asset_consistency(
         if asset_id in seen_ids:
             problems.append(f"duplicate asset_id: {asset_id}")
         seen_ids.add(asset_id)
-        relative = Path(path_value)
-        if relative.is_absolute() or ".." in relative.parts:
-            problems.append(f"asset path escapes the document directory: {path_value}")
+        assets_by_id[asset_id] = asset
+        target, path_problem = _resolve_asset_path(root, path_value)
+        if path_problem:
+            problems.append(f"{path_problem}: {path_value}")
             continue
-        target = root / relative
-        if not target.is_file():
+        assert target is not None
+        if not target.exists() or not target.is_file():
             problems.append(f"asset file is missing: {path_value}")
             continue
         digest = asset.get("sha256")
@@ -165,48 +290,372 @@ def verify_asset_consistency(
         size = asset.get("bytes")
         if size is not None and target.stat().st_size != int(size):
             problems.append(f"asset byte size does not match the file on disk: {path_value}")
-    for asset_id in index_entries:
-        if asset_id not in seen_ids:
+
+    state = _read_provider_index(index_path)
+    if state.state == "corrupt":
+        recovered = _recover_provider_index(root, assets, state)
+        if recovered is None:
             problems.append(
-                f"archived provider payload is missing from the document assets: {asset_id}"
+                "provider index is corrupt and could not be recovered: "
+                f"{state.error}"
+            )
+            return problems
+        state = recovered
+
+    existing_entries = state.entries
+    index_by_id: dict[str, dict[str, Any]] = {}
+    duplicates: set[str] = set()
+    for entry in existing_entries:
+        entry_id = str(entry.get("asset_id") or "")
+        if entry_id in index_by_id:
+            duplicates.add(entry_id)
+            continue
+        index_by_id[entry_id] = entry
+    for asset_id in sorted(duplicates):
+        problems.append(f"duplicate provider index entry: {asset_id}")
+
+    if state.state == "missing":
+        raw_assets = [
+            item
+            for item in assets
+            if item.get("type") in RAW_PROVIDER_ASSET_TYPES
+            or item.get("kind") in RAW_PROVIDER_ASSET_TYPES
+        ]
+        disk_files = _list_provider_files(root)
+        if raw_assets or disk_files:
+            problems.append(
+                "provider index is missing for archived provider payloads: "
+                f"{len(raw_assets)} raw asset(s), {len(disk_files)} file(s) on disk"
+            )
+        return problems
+
+    # Provider index -> document assets; also verify metadata fields and files.
+    for entry_id, entry in index_by_id.items():
+        asset = assets_by_id.get(entry_id)
+        if asset is None:
+            problems.append(
+                f"archived provider payload is missing from the document assets: {entry_id}"
+            )
+        else:
+            problems.extend(_compare_entry_with_asset(entry, asset))
+        entry_path = str(entry.get("path") or entry_id)
+        target, path_problem = _resolve_asset_path(root, entry_path)
+        if path_problem:
+            problems.append(f"{path_problem}: {entry_path}")
+            continue
+        assert target is not None
+        if not target.exists() or not target.is_file():
+            problems.append(f"archived provider file is missing: {entry_path}")
+            continue
+        if sha256_file(target) != entry.get("sha256"):
+            problems.append(f"provider index sha256 does not match the file on disk: {entry_id}")
+        size = entry.get("bytes")
+        if size is not None and target.stat().st_size != int(size):
+            problems.append(
+                f"provider index byte size does not match the file on disk: {entry_id}"
+            )
+
+    # Document assets -> provider index (raw provider assets must be indexed).
+    for asset_id, asset in assets_by_id.items():
+        asset_type = asset.get("type") or asset.get("kind")
+        if asset_type not in RAW_PROVIDER_ASSET_TYPES:
+            continue
+        if asset_id not in index_by_id:
+            problems.append(
+                f"document asset is missing from the provider index: {asset_id}"
+            )
+        else:
+            problems.extend(_compare_entry_with_asset(index_by_id[asset_id], asset))
+
+    # Any raw file on disk must be registered in the index.
+    for relative_path in _list_provider_files(root):
+        if relative_path not in index_by_id and relative_path not in {
+            str(entry.get("path")) for entry in index_by_id.values()
+        }:
+            problems.append(
+                f"archived provider file is not registered in the provider index: {relative_path}"
+            )
+    return list(dict.fromkeys(problems))
+
+
+def _recover_provider_index(
+    root: Path, assets: list[dict[str, Any]], state: ProviderIndexState
+) -> ProviderIndexState | None:
+    """Rebuild a corrupt index only from trusted assets and verified files."""
+
+    raw_assets = [
+        item
+        for item in assets
+        if (item.get("type") or item.get("kind")) in RAW_PROVIDER_ASSET_TYPES
+    ]
+    disk_files = set(_list_provider_files(root))
+    if not raw_assets:
+        return None
+    entries: list[dict[str, Any]] = []
+    covered_files: set[str] = set()
+    for asset in raw_assets:
+        asset_id = str(asset.get("asset_id") or "")
+        path_value = str(asset.get("path") or "")
+        if not asset_id or not path_value:
+            return None
+        target, path_problem = _resolve_asset_path(root, path_value)
+        if path_problem or target is None or not target.is_file():
+            return None
+        digest = asset.get("sha256")
+        if not isinstance(digest, str) or not _SHA256_PATTERN.match(digest):
+            return None
+        if sha256_file(target) != digest:
+            return None
+        size = asset.get("bytes")
+        if size is not None and target.stat().st_size != int(size):
+            return None
+        required = {
+            "asset_id": asset_id,
+            "type": asset.get("type") or asset.get("kind"),
+            "path": path_value,
+            "sha256": digest,
+            "bytes": int(size) if size is not None else target.stat().st_size,
+            "page_number": asset.get("page_number"),
+            "provider": asset.get("provider"),
+        }
+        if not _entry_structurally_valid(required):
+            return None
+        entry = dict(required)
+        entry["kind"] = required["type"]
+        for optional_key in ("api_version", "model", "task_type", "archived_at"):
+            if optional_key in asset:
+                entry[optional_key] = asset.get(optional_key)
+        entry.setdefault("archived_at", _timestamp())
+        entries.append(entry)
+        covered_files.add(Path(path_value).as_posix())
+    if disk_files - covered_files:
+        return None
+    recovery = {
+        "recovered_at": _timestamp(),
+        "reason": f"corrupt provider index ({state.error})",
+        "source": "trusted document assets + verified files on disk",
+        "recovered_entries": len(entries),
+    }
+    entries.sort(key=_entry_sort_key)
+    index_path = root / PROVIDER_ARCHIVE_DIRNAME / PROVIDER_INDEX_FILENAME
+    try:
+        _write_index(index_path, entries, repair_log=[], recovery=recovery)
+    except OSError:
+        return None
+    return ProviderIndexState(
+        state="ok", entries=entries, repair_log=[], recovery=recovery
+    )
+
+
+def _compare_entry_with_asset(
+    entry: dict[str, Any], asset: dict[str, Any]
+) -> list[str]:
+    problems: list[str] = []
+    entry_id = str(entry.get("asset_id") or asset.get("asset_id") or "")
+    for field_name in _COMPARED_ENTRY_FIELDS:
+        if field_name not in entry:
+            continue
+        if field_name == "kind" and "kind" not in asset:
+            continue
+        if field_name not in asset:
+            problems.append(
+                f"document asset is missing field {field_name} required by the provider index for {entry_id}"
+            )
+            continue
+        if entry.get(field_name) != asset.get(field_name):
+            problems.append(
+                f"provider index field {field_name} does not match the document asset for {entry_id}"
             )
     return problems
+
+
+def _entry_sort_key(entry: dict[str, Any]) -> tuple[str, int, str]:
+    try:
+        page_number = int(entry.get("page_number") or 0)
+    except (TypeError, ValueError):
+        page_number = 0
+    return (
+        str(entry.get("provider") or ""),
+        page_number,
+        str(entry.get("asset_id") or ""),
+    )
 
 
 def _timestamp() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _load_provider_index(index_path: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _repair_event(action: str, asset_id: str, detail: str) -> dict[str, Any]:
+    return {
+        "at": _timestamp(),
+        "action": action,
+        "asset_id": asset_id,
+        "detail": detail,
+    }
+
+
+def _entry_core(entry: dict[str, Any]) -> dict[str, Any]:
+    return {field_name: entry.get(field_name) for field_name in _COMPARED_ENTRY_FIELDS}
+
+
+def _entry_structurally_valid(entry: dict[str, Any]) -> bool:
+    for field_name in _REQUIRED_ENTRY_FIELDS:
+        if field_name not in entry:
+            return False
+    asset_id = entry.get("asset_id")
+    path_value = entry.get("path")
+    digest = entry.get("sha256")
+    size = entry.get("bytes")
+    page_number = entry.get("page_number")
+    provider = entry.get("provider")
+    asset_type = entry.get("type")
+    if not isinstance(asset_id, str) or not asset_id:
+        return False
+    if not isinstance(path_value, str) or not path_value:
+        return False
+    if not isinstance(digest, str) or not _SHA256_PATTERN.match(digest):
+        return False
+    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+        return False
+    if isinstance(page_number, bool) or not isinstance(page_number, int) or page_number < 1:
+        return False
+    if not isinstance(provider, str) or not provider:
+        return False
+    if asset_type not in RAW_PROVIDER_ASSET_TYPES:
+        return False
+    return True
+
+
+def _read_provider_index(index_path: Path) -> ProviderIndexState:
     if not index_path.exists():
-        return [], []
+        return ProviderIndexState(state="missing")
     try:
-        existing = json.loads(index_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return [], [f"Provider raw payload index could not be read and was rebuilt: {index_path.name}"]
-    raw_entries = existing.get("entries") if isinstance(existing, dict) else None
+        raw = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return ProviderIndexState(state="corrupt", error=f"index JSON is unreadable ({type(exc).__name__})")
+    if not isinstance(raw, dict):
+        return ProviderIndexState(state="corrupt", error="index root is not an object")
+    raw_entries = raw.get("entries")
     if not isinstance(raw_entries, list):
-        return [], [f"Provider raw payload index could not be read and was rebuilt: {index_path.name}"]
-    return [item for item in raw_entries if isinstance(item, dict)], []
+        return ProviderIndexState(state="corrupt", error="index entries is not a list")
+    entries: list[dict[str, Any]] = []
+    for item in raw_entries:
+        if not isinstance(item, dict) or not _entry_structurally_valid(item):
+            return ProviderIndexState(
+                state="corrupt", error="index contains a malformed entry"
+            )
+        entries.append(dict(item))
+    repair_log = raw.get("repair_log")
+    if not isinstance(repair_log, list):
+        repair_log = []
+    recovery = raw.get("recovery") if isinstance(raw.get("recovery"), dict) else None
+    return ProviderIndexState(
+        state="ok",
+        entries=entries,
+        repair_log=[item for item in repair_log if isinstance(item, dict)],
+        recovery=recovery,
+    )
 
 
-def _update_provider_index(
-    index_path: Path, entries: list[dict[str, Any]], entry: dict[str, Any]
-) -> list[str]:
-    entries = [item for item in entries if item.get("asset_id") != entry["asset_id"]]
-    entries.append(dict(entry))
-    entries.sort(key=lambda item: (str(item.get("provider") or ""), int(item.get("page_number") or 0), str(item.get("asset_id") or "")))
-    index = {
+def _write_index(
+    index_path: Path,
+    entries: list[dict[str, Any]],
+    *,
+    repair_log: list[dict[str, Any]] | None = None,
+    recovery: dict[str, Any] | None = None,
+) -> None:
+    sorted_entries = sorted((dict(entry) for entry in entries), key=_entry_sort_key)
+    index: dict[str, Any] = {
         "index_version": PROVIDER_INDEX_VERSION,
         "document_dir": ".",
         "note": "Immutable archive of raw provider responses; entries are registered per archived file.",
-        "entries": entries,
+        "entries": sorted_entries,
     }
+    if repair_log:
+        index["repair_log"] = list(repair_log)
+    if recovery:
+        index["recovery"] = dict(recovery)
+    atomic_write(
+        index_path,
+        (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+    )
+
+
+def _update_provider_index(
+    index_path: Path,
+    entries: list[dict[str, Any]],
+    entry: dict[str, Any],
+    *,
+    repair_log: list[dict[str, Any]] | None = None,
+) -> list[str]:
+    merged = [item for item in entries if item.get("asset_id") != entry["asset_id"]]
+    merged.append(dict(entry))
     try:
-        atomic_write(
-            index_path,
-            (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
-        )
+        _write_index(index_path, merged, repair_log=repair_log)
     except OSError:
-        return [f"Provider raw payload was archived but the index could not be updated: {index_path.name}"]
+        return [
+            f"Provider raw payload was archived but the index could not be updated: {index_path.name}"
+        ]
     return []
+
+
+def _ensure_within_root(root: Path, target: Path) -> None:
+    resolved_root = root.resolve()
+    resolved_target = target.resolve()
+    try:
+        resolved_target.relative_to(resolved_root)
+    except ValueError as exc:
+        raise ProviderEvidenceError("Provider archive path escapes the document directory") from exc
+
+
+def _path_is_plain_file(root: Path, target: Path) -> bool:
+    resolved_root = root.resolve()
+    try:
+        relative = target.resolve(strict=True).relative_to(resolved_root)
+    except (OSError, ValueError):
+        return False
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            return False
+    return target.is_file()
+
+
+def _resolve_asset_path(
+    root: Path, path_value: str
+) -> tuple[Path | None, str | None]:
+    if not path_value:
+        return None, "asset path is empty"
+    relative = Path(path_value)
+    if relative.is_absolute() or ".." in relative.parts:
+        return None, "asset path escapes the document directory"
+    try:
+        root_resolved = root.resolve()
+    except OSError:
+        return None, "document directory cannot be resolved"
+    current = root
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            return None, "asset path contains a symbolic link or escapes the document directory"
+    try:
+        resolved = (root / relative).resolve(strict=False)
+        resolved.relative_to(root_resolved)
+    except (OSError, ValueError):
+        return None, "asset path resolves outside the document directory"
+    return root / relative, None
+
+
+def _list_provider_files(root: Path) -> list[str]:
+    archive_root = root / PROVIDER_ARCHIVE_DIRNAME
+    if not archive_root.exists():
+        return []
+    files: list[str] = []
+    for path in sorted(archive_root.rglob("*")):
+        if not path.is_file():
+            continue
+        if path.name == PROVIDER_INDEX_FILENAME and path.parent == archive_root:
+            continue
+        files.append(path.relative_to(root).as_posix())
+    return files

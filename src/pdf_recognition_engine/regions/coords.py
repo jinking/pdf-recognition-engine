@@ -8,6 +8,7 @@ conversions raise ``CoordinateError`` instead of guessing.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any
 
 from .models import (
@@ -15,6 +16,9 @@ from .models import (
     COORDINATE_SYSTEMS,
     PageContext,
 )
+
+GEOMETRY_RELATIVE_TOLERANCE = 0.02
+VALID_ROTATIONS = (0, 90, 180, 270)
 
 PIXEL_SYSTEM = "pixel_top_left"
 NORMALIZED_0_1 = "normalized_0_1"
@@ -216,6 +220,14 @@ def _inverse_rotate_point(
     return x, y
 
 
+def _visible_points_size(
+    page_width: float, page_height: float, rotation: int
+) -> tuple[float, float]:
+    if rotation in {90, 270}:
+        return page_height, page_width
+    return page_width, page_height
+
+
 def pixel_box_to_page_points(
     box: list[float],
     *,
@@ -226,18 +238,29 @@ def pixel_box_to_page_points(
     rotation: int = 0,
     clamp: bool = False,
 ) -> list[float] | None:
-    """Convert a pixel xyxy box into page points (V1.0 block bbox semantics).
+    """Convert a pixel xyxy box into source-page PDF points (unrotated CropBox).
 
-    Out-of-page boxes are refused instead of being clamped: a clipped box
-    would look like a verified coordinate that the provider never produced.
+    The pixel box must lie inside the declared pixel canvas, and the mapped
+    box must lie inside the unrotated page.  Illegal boxes are refused instead
+    of being clipped: clipping would manufacture a verified coordinate that
+    the provider never produced.  ``clamp`` is accepted for API compatibility
+    only and never clips.
     """
 
-    if rotation in {90, 270}:
-        visible_width, visible_height = page_height, page_width
-    else:
-        visible_width, visible_height = page_width, page_height
-    if pixel_width <= 0 or pixel_height <= 0:
+    del clamp
+    if rotation not in VALID_ROTATIONS:
         return None
+    if pixel_width <= 0 or pixel_height <= 0 or page_width <= 0 or page_height <= 0:
+        return None
+    if len(box) != 4:
+        return None
+    if box[2] <= box[0] or box[3] <= box[1]:
+        return None
+    if not box_within_bounds(box, pixel_width, pixel_height):
+        return None
+    visible_width, visible_height = _visible_points_size(
+        page_width, page_height, rotation
+    )
     sx = visible_width / pixel_width
     sy = visible_height / pixel_height
     visible_points = [
@@ -250,13 +273,9 @@ def pixel_box_to_page_points(
         _inverse_rotate_point(x, y, page_width, page_height, rotation)
         for x, y in visible_points
     ]
-    if clamp:
-        original_points = [
-            (min(max(x, 0.0), page_width), min(max(y, 0.0), page_height))
-            for x, y in original_points
-        ]
-    elif any(
-        x < 0.0 or x > page_width or y < 0.0 or y > page_height
+    eps = 1e-6
+    if any(
+        x < -eps or x > page_width + eps or y < -eps or y > page_height + eps
         for x, y in original_points
     ):
         return None
@@ -279,16 +298,25 @@ def pixel_points_to_page_points(
     page_width: float,
     page_height: float,
     rotation: int = 0,
-    clamp: bool = True,
+    clamp: bool = False,
 ) -> list[list[float]] | None:
-    """Convert polygon pixel points into page points (rotation aware)."""
+    """Convert polygon pixel points into source-page PDF points (rotation aware).
 
+    Out-of-bounds polygons are refused, never clipped.
+    """
+
+    del clamp
+    if rotation not in VALID_ROTATIONS:
+        return None
     if not points or pixel_width <= 0 or pixel_height <= 0:
         return None
-    if rotation in {90, 270}:
-        visible_width, visible_height = page_height, page_width
-    else:
-        visible_width, visible_height = page_width, page_height
+    if page_width <= 0 or page_height <= 0:
+        return None
+    if not polygon_within_bounds(points, pixel_width, pixel_height):
+        return None
+    visible_width, visible_height = _visible_points_size(
+        page_width, page_height, rotation
+    )
     sx = visible_width / pixel_width
     sy = visible_height / pixel_height
     visible = [(point[0] * sx, point[1] * sy) for point in points]
@@ -296,11 +324,12 @@ def pixel_points_to_page_points(
         _inverse_rotate_point(x, y, page_width, page_height, rotation)
         for x, y in visible
     ]
-    if clamp:
-        original = [
-            (min(max(x, 0.0), page_width), min(max(y, 0.0), page_height))
-            for x, y in original
-        ]
+    eps = 1e-6
+    if any(
+        x < -eps or x > page_width + eps or y < -eps or y > page_height + eps
+        for x, y in original
+    ):
+        return None
     xs = [point[0] for point in original]
     ys = [point[1] for point in original]
     if max(xs) <= min(xs) or max(ys) <= min(ys):
@@ -362,34 +391,132 @@ def expected_render_pixels(context: PageContext) -> tuple[float, float] | None:
     )
 
 
+@dataclass(frozen=True)
+class PageGeometryAssessment:
+    """Result of cross-checking declared page, render and OCR input geometry."""
+
+    trusted: bool
+    warnings: tuple[str, ...]
+    problems: tuple[str, ...]
+    rotation: int
+    source_page_pt: tuple[float, float]
+    visible_page_pt: tuple[float, float]
+    expected_render_px: tuple[float, float] | None
+    render_px: tuple[int, int]
+    ocr_input_px: tuple[int, int] | None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "trusted": self.trusted,
+            "warnings": list(self.warnings),
+            "problems": list(self.problems),
+            "rotation": self.rotation,
+            "source_page_pt": list(self.source_page_pt),
+            "visible_page_pt": list(self.visible_page_pt),
+            "expected_render_px": list(self.expected_render_px)
+            if self.expected_render_px is not None
+            else None,
+            "render_px": list(self.render_px),
+            "ocr_input_px": list(self.ocr_input_px)
+            if self.ocr_input_px is not None
+            else None,
+        }
+
+
+def assess_page_geometry(context: PageContext) -> PageGeometryAssessment:
+    """Cross-check source page, rendered page and OCR input geometry.
+
+    The relative error compares the actual rendered pixel size with the
+    expected pixel size derived from page points and DPI:
+
+        abs(pixel - expected) / expected
+
+    A box is only coordinate-verified when ``trusted`` is True.  Missing page
+    geometry is never silently considered trusted.
+    """
+
+    warnings: list[str] = []
+    problems: list[str] = []
+    rotation = int(context.rotation)
+    if rotation not in VALID_ROTATIONS:
+        message = f"Page rotation {rotation} is not one of 0/90/180/270 degrees"
+        warnings.append(message)
+        problems.append(message)
+    source_ok = context.page_width_pt > 0 and context.page_height_pt > 0
+    if not source_ok:
+        message = "Page geometry is missing a positive pdf point size"
+        warnings.append(message)
+        problems.append(message)
+    render_ok = context.pixel_width > 0 and context.pixel_height > 0
+    if not render_ok:
+        message = "Page geometry has no positive render pixel size"
+        warnings.append(message)
+        problems.append(message)
+
+    visible_width = context.page_height_pt if rotation in {90, 270} else context.page_width_pt
+    visible_height = context.page_width_pt if rotation in {90, 270} else context.page_height_pt
+    if not source_ok or rotation not in VALID_ROTATIONS:
+        visible_width, visible_height = 0.0, 0.0
+
+    expected = expected_render_pixels(context)
+    if expected is None:
+        if source_ok and render_ok:
+            message = "Render DPI is missing; rendered pixel size cannot be cross-checked"
+            warnings.append(message)
+            problems.append(message)
+    elif render_ok and source_ok:
+        expected_width, expected_height = expected
+        relative_error_x = abs(context.pixel_width - expected_width) / expected_width
+        relative_error_y = abs(context.pixel_height - expected_height) / expected_height
+        if relative_error_x > GEOMETRY_RELATIVE_TOLERANCE:
+            message = (
+                "Render pixel width does not match page size at the configured render DPI "
+                f"(relative error {relative_error_x:.4f})"
+            )
+            warnings.append(message)
+            problems.append(message)
+        if relative_error_y > GEOMETRY_RELATIVE_TOLERANCE:
+            message = (
+                "Render pixel height does not match page size at the configured render DPI "
+                f"(relative error {relative_error_y:.4f})"
+            )
+            warnings.append(message)
+            problems.append(message)
+
+    ocr_input_px: tuple[int, int] | None = None
+    if context.ocr_input_width or context.ocr_input_height:
+        if (
+            not context.ocr_input_width
+            or not context.ocr_input_height
+            or context.ocr_input_width <= 0
+            or context.ocr_input_height <= 0
+        ):
+            message = "Provider OCR input image size is incomplete or non-positive"
+            warnings.append(message)
+            problems.append(message)
+        else:
+            ocr_input_px = (int(context.ocr_input_width), int(context.ocr_input_height))
+            if ocr_input_px != (context.pixel_width, context.pixel_height):
+                warnings.append(
+                    "Provider OCR input image size differs from the rendered source page; "
+                    "coordinates stay in the ocr_input_image frame and use the recorded "
+                    "known-scale transform"
+                )
+
+    return PageGeometryAssessment(
+        trusted=not problems,
+        warnings=tuple(warnings),
+        problems=tuple(problems),
+        rotation=rotation,
+        source_page_pt=(float(context.page_width_pt), float(context.page_height_pt)),
+        visible_page_pt=(float(visible_width), float(visible_height)),
+        expected_render_px=expected,
+        render_px=(int(context.pixel_width), int(context.pixel_height)),
+        ocr_input_px=ocr_input_px,
+    )
+
+
 def verify_page_geometry(context: PageContext) -> list[str]:
     """Cross-check declared page geometry and report inconsistencies."""
 
-    warnings: list[str] = []
-    if context.page_width_pt <= 0 or context.page_height_pt <= 0:
-        warnings.append("Page geometry is missing a positive pdf point size")
-    if context.pixel_width <= 0 or context.pixel_height <= 0:
-        warnings.append("Page geometry has no positive render pixel size")
-    expected = expected_render_pixels(context)
-    if expected is not None:
-        implied_width = context.pixel_width / expected[0] * 72.0
-        implied_height = context.pixel_height / expected[1] * 72.0
-        dpi = context.render_dpi or context.effective_dpi or 1.0
-        if abs(implied_width - dpi) / dpi > 0.02:
-            warnings.append(
-                "Render pixel width does not match page size at the configured render DPI"
-            )
-        if abs(implied_height - dpi) / dpi > 0.02:
-            warnings.append(
-                "Render pixel height does not match page size at the configured render DPI"
-            )
-    if context.ocr_input_width and context.ocr_input_height:
-        if (context.ocr_input_width, context.ocr_input_height) != (
-            context.pixel_width,
-            context.pixel_height,
-        ):
-            warnings.append(
-                "Provider OCR input image size differs from the rendered source page; "
-                "coordinates stay in the ocr_input_image frame"
-            )
-    return warnings
+    return list(assess_page_geometry(context).warnings)

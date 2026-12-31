@@ -134,9 +134,42 @@ class _PaddleV2Parser:
         self.markdown_seq = 0
         self.structure_seen = False
         self._mismatch_warned = False
+        self.geometry = coords.assess_page_geometry(context)
+        self._record_geometry()
 
     # ------------------------------------------------------------------ parse
+    def _record_geometry(self) -> None:
+        self.extra["page_geometry"] = self.geometry.as_dict()
+        self.extra["coordinate_frames"] = {
+            "source_page": {
+                "coordinate_system": "pdf_point",
+                "page_width_pt": self.context.page_width_pt,
+                "page_height_pt": self.context.page_height_pt,
+                "origin": "unrotated_cropbox_top_left",
+            },
+            "rendered_page": {
+                "coordinate_system": _PIXEL,
+                "pixel_width": self.context.pixel_width,
+                "pixel_height": self.context.pixel_height,
+                "rotation": self.context.rotation,
+                "frame": "provider_rendered_page",
+            },
+            "ocr_input_image": {
+                "coordinate_system": _PIXEL,
+                "pixel_width": self.ocr_width,
+                "pixel_height": self.ocr_height,
+                "frame": _FRAME,
+                "matches_render": self.context.ocr_input_matches_render,
+            },
+            "provider_coordinate_frame": {
+                "coordinate_system": _PIXEL,
+                "coordinate_frame": _FRAME,
+                "source_fields": "rec_polys/rec_boxes/block_bbox/dt_polys",
+            },
+        }
+
     def parse(self, raw_payload: bytes) -> None:
+        self.warnings.extend(self.geometry.warnings)
         try:
             records = [
                 json.loads(line)
@@ -201,6 +234,8 @@ class _PaddleV2Parser:
             return
         self.context = self.context.with_ocr_input_size(width, height)
         self.ocr_width, self.ocr_height = width, height
+        self.geometry = coords.assess_page_geometry(self.context)
+        self._record_geometry()
         if not self.context.ocr_input_matches_render and not self._mismatch_warned:
             self._mismatch_warned = True
             self.extra["ocr_input_mismatch"] = {
@@ -209,8 +244,34 @@ class _PaddleV2Parser:
             }
             self.warnings.append(
                 "PaddleOCR OCR input image size differs from the rendered source page; "
-                "coordinates stay in the ocr_input_image frame and are not mapped to page points"
+                "coordinates stay in the ocr_input_image frame and are mapped through "
+                "the recorded known-scale transform"
             )
+            visible_width, visible_height = coords._visible_points_size(
+                self.context.page_width_pt,
+                self.context.page_height_pt,
+                self.context.rotation,
+            )
+            scale_x = visible_width / self.ocr_width if self.ocr_width else None
+            scale_y = visible_height / self.ocr_height if self.ocr_height else None
+            self.extra["coordinate_transform"] = {
+                "from_frame": _FRAME,
+                "to_frame": "source_page",
+                "transform_id": "paddle-ocr-input-to-source-page",
+                "ocr_input_size": [self.ocr_width, self.ocr_height],
+                "rendered_size": [
+                    self.context.pixel_width,
+                    self.context.pixel_height,
+                ],
+                "visible_page_pt": [visible_width, visible_height],
+                "source_page_pt": [
+                    self.context.page_width_pt,
+                    self.context.page_height_pt,
+                ],
+                "rotation": self.context.rotation,
+                "scale_pt_per_px": [scale_x, scale_y],
+                "basis": "provider dataInfo size vs rendered page size",
+            }
 
     # -------------------------------------------------------------- handlers
     def _handle_ocr_result(self, page_result: Any, prefix: str) -> None:
@@ -446,7 +507,11 @@ class _PaddleV2Parser:
                 + (f" ({source_fields['bbox']})" if source_fields.get("bbox") else "")
             )
         score_status = derive_score_status(recognition_score, detection_score)
-        alignment = "verified" if (internal is not None and not array_problem) else "unverified"
+        alignment = (
+            "verified"
+            if (internal is not None and not array_problem and self.geometry.trusted)
+            else "unverified"
+        )
         provider_bbox = None
         if fmt is not None and raw_bbox is not None:
             provider_bbox = provider_bbox_dict(
@@ -457,6 +522,12 @@ class _PaddleV2Parser:
                 source_field=source_fields.get("bbox"),
                 image_width=self.ocr_width,
                 image_height=self.ocr_height,
+                source_transform_id=(
+                    None
+                    if self.context.ocr_input_matches_render
+                    and self.context.rotation == 0
+                    else "paddle-ocr-input-to-source-page"
+                ),
             )
         self.line_seq += 1
         page_number = self.context.page_number
@@ -491,10 +562,13 @@ class _PaddleV2Parser:
             block_warnings.append(
                 "PaddleOCR line did not include a usable bbox; coordinate_unverified"
             )
+        elif not self.geometry.trusted:
+            block_warnings.append(
+                "Page geometry verification failed; provider coordinates were not mapped to page points"
+            )
         elif block_bbox is None:
             block_warnings.append(
-                "Provider OCR input image differs from the rendered page; "
-                "bbox stays in the ocr_input_image frame"
+                "Provider OCR coordinates could not be mapped to verified page points"
             )
         block = {
             "block_id": "",
@@ -560,6 +634,10 @@ class _PaddleV2Parser:
                     + coordinate_problem
                     + f" ({prefix}.parsing_res_list[{index}].block_bbox)"
                 )
+            if internal is not None and not self.geometry.trusted:
+                self.warnings.append(
+                    "PaddleOCR block coordinate is unverified because page geometry verification failed"
+                )
             page_bbox = (
                 self._page_bbox("xyxy", internal["coordinates"]) if internal is not None else None
             )
@@ -586,7 +664,11 @@ class _PaddleV2Parser:
                 source_fields=source_fields,
                 source_asset_id=self.context.source_page_asset_id,
                 provider_payload_asset_id=self.context.provider_payload_asset_id,
-                alignment_status="verified" if internal is not None else "unverified",
+                alignment_status=(
+                    "verified"
+                    if internal is not None and self.geometry.trusted
+                    else "unverified"
+                ),
             )
             self.regions.append(region)
             if text:
@@ -671,6 +753,12 @@ class _PaddleV2Parser:
                     source_field=f"{prefix}.formula_res_list[{index}].dt_polys",
                     image_width=self.ocr_width,
                     image_height=self.ocr_height,
+                    source_transform_id=(
+                        None
+                        if self.context.ocr_input_matches_render
+                        and self.context.rotation == 0
+                        else "paddle-ocr-input-to-source-page"
+                    ),
                 )
             self.formula_seq += 1
             region = TextRegion(
@@ -693,7 +781,11 @@ class _PaddleV2Parser:
                 },
                 source_asset_id=self.context.source_page_asset_id,
                 provider_payload_asset_id=self.context.provider_payload_asset_id,
-                alignment_status="verified" if internal is not None else "unverified",
+                alignment_status=(
+                    "verified"
+                    if internal is not None and self.geometry.trusted
+                    else "unverified"
+                ),
             )
             self.regions.append(region)
             self.provider_texts.append(region.text)
@@ -856,7 +948,7 @@ class _PaddleV2Parser:
     def _page_bbox(self, fmt: str | None, raw: Any) -> list[float] | None:
         if fmt not in {"polygon", "xyxy"} or raw is None:
             return None
-        if not self.context.ocr_input_matches_render:
+        if not self.geometry.trusted:
             return None
         xyxy = coords.bbox_coordinates(fmt, raw)
         if xyxy is None:

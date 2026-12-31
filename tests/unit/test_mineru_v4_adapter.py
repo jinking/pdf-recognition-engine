@@ -134,7 +134,7 @@ def test_content_list_v2_region_keeps_normalized_provider_bbox_and_pixel_interna
     assert region.provider_bbox["page_height_pt"] == 200.0
     assert region.bbox is not None
     assert region.bbox["coordinate_system"] == "pixel_top_left"
-    assert region.bbox["coordinate_frame"] == "source_page"
+    assert region.bbox["coordinate_frame"] == "provider_rendered_page"
     assert region.bbox["coordinates"] == [20.0, 40.0, 100.0, 60.0]
     # V1.0 block bbox stays page points.
     assert result.blocks[0]["bbox"] == [10.0, 20.0, 50.0, 30.0]

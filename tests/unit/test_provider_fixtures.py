@@ -148,3 +148,353 @@ def test_mineru_fixture_exposes_no_verified_table_cell_geometry() -> None:
     for table in tables:
         assert table["table"]["cells"] == []
         assert table["table"]["cell_geometry_status"] == "not_verified"
+
+
+# ------------------------------------------------------------------ P0 safety
+import importlib.util  # noqa: E402
+import io  # noqa: E402
+import re  # noqa: E402
+
+import pytest  # noqa: E402
+
+AUDIT_DIR = Path(__file__).resolve().parents[2] / "audit" / "v1.1-p0"
+AUDIT_AVAILABLE = (AUDIT_DIR / "mineru_raw" / "mineru_pdf6p.zip").exists() and (
+    AUDIT_DIR / "paddle_raw" / "paddle_p0001_ocrv6.jsonl"
+).exists()
+
+
+def _load_builder():
+    spec = importlib.util.spec_from_file_location(
+        "fixture_builder", FIXTURE_DIR / "build_fixtures.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+BUILDER = _load_builder()
+
+
+def _iter_fixture_json_strings():
+    for entry in MANIFEST["fixtures"]:
+        path = FIXTURE_DIR / entry["file"]
+        if entry["file"].endswith(".zip"):
+            with zipfile.ZipFile(path) as archive:
+                for member in archive.namelist():
+                    if member.endswith(".json"):
+                        yield from _walk_strings(json.loads(archive.read(member)))
+        else:
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    yield from _walk_strings(json.loads(line))
+
+
+def _walk_strings(value, path: str = "$"):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            assert not BUILDER._looks_like_url(key)
+            assert not BUILDER._UUID_RE.search(key)
+            assert len(key) <= 64
+            yield from _walk_strings(child, f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            yield from _walk_strings(child, f"{path}[{index}]")
+    elif isinstance(value, str):
+        yield path, value
+
+
+def test_every_json_string_at_every_nesting_level_is_synthetic() -> None:
+    for path, value in _iter_fixture_json_strings():
+        assert BUILDER._token_is_safe(value), f"{path} contains non-synthetic value"
+
+
+def test_all_zip_members_are_scanned_and_free_of_residue() -> None:
+    for entry in MANIFEST["fixtures"]:
+        payload = (FIXTURE_DIR / entry["file"]).read_bytes()
+        assert BUILDER.scan_fixture_text_for_residue(entry["file"], payload) == []
+
+
+def test_zip_member_names_have_no_document_uuid_or_original_images() -> None:
+    with zipfile.ZipFile(MINERU_FIXTURE) as archive:
+        names = archive.namelist()
+        assert names
+        for name in names:
+            assert not BUILDER._UUID_RE.search(name), name
+            assert "/" not in name or name.startswith("images/synthetic-")
+        assert "document_model.json" in names
+        assert "document_content_list_v2.json" in names
+        assert "document_content_list.json" in names
+        assert "full.md" in names
+        assert "layout.json" in names
+        image_names = [name for name in names if name.startswith("images/")]
+        assert image_names
+        for name in image_names:
+            payload = archive.read(name)
+            assert payload == BUILDER.SYNTHETIC_IMAGE_BYTES
+            assert payload.startswith(b"\xff\xd8\xff\xe0synthetic")
+            with pytest.raises(Exception):
+                from PIL import Image
+
+                with Image.open(io.BytesIO(payload)) as image:  # pragma: no cover
+                    image.load()
+
+
+def test_model_json_text_formulas_and_scores_are_sanitised() -> None:
+    with zipfile.ZipFile(MINERU_FIXTURE) as archive:
+        model = json.loads(archive.read("document_model.json"))
+    assert isinstance(model, list) and len(model) == 1 and isinstance(model[0], list)
+    items = model[0]
+    assert items
+    for item in items:
+        for key in ("content", "text", "latex"):
+            if key in item and item[key] is not None:
+                assert isinstance(item[key], str)
+                assert BUILDER._token_is_safe(item[key]), item[key]
+        if "bbox" in item:
+            assert all(isinstance(value, (int, float)) for value in item["bbox"])
+        if "score" in item and item["score"] is not None:
+            assert isinstance(item["score"], (int, float))
+        assert BUILDER._token_is_safe(str(item.get("type")))
+
+
+def test_no_uuid_signed_url_or_credential_markers_remain_anywhere() -> None:
+    placeholder_ids = {BUILDER.PLACEHOLDER_LOG_ID, BUILDER.PLACEHOLDER_UUID}
+    forbidden = (
+        "authorization=",
+        "OSSAccessKeyId",
+        "Signature=",
+        "X-Amz-",
+        "bearer ",
+        "pplines-online",
+        "bcebos.com",
+        "aistudio-app.com",
+        "token=",
+    )
+    for entry in MANIFEST["fixtures"]:
+        path = FIXTURE_DIR / entry["file"]
+        payload = path.read_bytes()
+        if entry["file"].endswith(".zip"):
+            with zipfile.ZipFile(path) as archive:
+                text_parts = []
+                for name in archive.namelist():
+                    assert not BUILDER._UUID_RE.search(name)
+                    raw = archive.read(name)
+                    if name.endswith((".json", ".md")):
+                        text_parts.append(raw.decode("utf-8"))
+                combined = "\n".join(text_parts)
+        else:
+            combined = payload.decode("utf-8")
+        for marker in forbidden:
+            assert marker.lower() not in combined.lower(), f"{entry['file']} has {marker}"
+        urls = re.findall(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"',}\]]+", combined)
+        if entry["provider"] == "paddleocr":
+            assert urls, "paddle fixtures should carry synthetic placeholder URLs"
+        for url in urls:
+            assert url.startswith("https://example.invalid/"), url
+            assert "?" not in url and "=" not in url
+        for uuid_value in BUILDER._UUID_RE.findall(combined):
+            assert uuid_value in placeholder_ids, uuid_value
+        assert "http://" not in combined.lower()
+
+
+def test_paddle_fixtures_keep_coordinates_and_scores_but_no_payload_text() -> None:
+    for filename in ("paddle_jobs_v2_ocrv6.jsonl", "paddle_jobs_v2_structurev3.jsonl"):
+        lines = (FIXTURE_DIR / filename).read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 1
+        record = json.loads(lines[0])
+        result = record["result"]
+        assert record["logId"] == BUILDER.PLACEHOLDER_LOG_ID
+        ocr = result["ocrResults"][0]["prunedResult"]
+        assert len(ocr["rec_texts"]) == len(ocr["rec_polys"])
+        assert len(ocr["rec_texts"]) == len(ocr["rec_scores"])
+        assert all(BUILDER._token_is_safe(text) for text in ocr["rec_texts"])
+        assert all(
+            isinstance(score, (int, float)) and not isinstance(score, bool)
+            for score in ocr["rec_scores"]
+        )
+        # Signed URLs are replaced everywhere, including nested image fields.
+        assert result["ocrResults"][0]["inputImage"].startswith("https://example.invalid/")
+        assert result["ocrResults"][0]["ocrImage"].startswith("https://example.invalid/")
+        for item in result.get("preprocessedImages", []):
+            assert item.startswith("https://example.invalid/")
+
+
+def _synthetic_paddle_payload(secret: str) -> dict:
+    return {
+        "logId": "12345678-1234-1234-1234-123456789abc",
+        "result": {
+            "dataInfo": {"width": 200, "height": 400, "type": "image"},
+            "preprocessedImages": ["https://cdn.example/signed/input.jpg?token=SECRET"],
+            "ocrResults": [
+                {
+                    "inputImage": "https://cdn.example/input.jpg?authorization=SECRET",
+                    "ocrImage": "https://cdn.example/ocr.jpg?authorization=SECRET",
+                    "prunedResult": {
+                        "rec_texts": [secret, "第二段机密原文"],
+                        "rec_scores": [0.91, 0.88],
+                        "rec_polys": [
+                            [[1, 2], [30, 2], [30, 20], [1, 20]],
+                            [[1, 30], [40, 30], [40, 50], [1, 50]],
+                        ],
+                    },
+                }
+            ],
+            "layoutParsingResults": [
+                {
+                    "markdown": {
+                        "text": f"{secret}\n\n<table><tr><td>{secret}</td></tr></table>",
+                        "images": {"imgs/original-name.jpg": "https://cdn.example/i.jpg?token=SECRET"},
+                    },
+                    "prunedResult": {
+                        "parsing_res_list": [
+                            {
+                                "block_label": "text",
+                                "block_content": secret,
+                                "block_bbox": [1, 2, 30, 20],
+                            },
+                            {
+                                "block_label": "formula",
+                                "block_content": "SECRET_FORMULA_42",
+                                "block_bbox": [1, 30, 40, 50],
+                            },
+                        ],
+                        "formula_res_list": [
+                            {
+                                "rec_formula": "SECRET_FORMULA_42",
+                                "dt_polys": [1, 30, 40, 50],
+                            }
+                        ],
+                    },
+                }
+            ],
+        },
+    }
+
+
+def test_sanitiser_removes_planted_secrets_at_any_nesting_level(tmp_path: Path) -> None:
+    secret = "PLANTED-SECRET-DOCUMENT-TEXT"
+    raw_path = tmp_path / "raw.jsonl"
+    raw_path.write_text(
+        json.dumps(_synthetic_paddle_payload(secret), ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    target = tmp_path / "out.jsonl"
+    BUILDER.build_paddle_fixture(raw_path, target)
+    text = target.read_text(encoding="utf-8")
+    for needle in (
+        secret,
+        "第二段机密原文",
+        "SECRET_FORMULA_42",
+        "original-name.jpg",
+        "12345678-1234-1234-1234-123456789abc",
+        "cdn.example",
+        "token=SECRET",
+        "authorization=SECRET",
+    ):
+        assert needle not in text
+    assert BUILDER.scan_fixture_text_for_residue("out.jsonl", target.read_bytes()) == []
+
+    record = json.loads(text.splitlines()[0])
+    pruned = record["result"]["ocrResults"][0]["prunedResult"]
+    assert pruned["rec_scores"] == [0.91, 0.88]
+    assert pruned["rec_polys"] == [
+        [[1, 2], [30, 2], [30, 20], [1, 20]],
+        [[1, 30], [40, 30], [40, 50], [1, 50]],
+    ]
+    assert len(pruned["rec_texts"]) == 2
+    parsing = record["result"]["layoutParsingResults"][0]["prunedResult"]["parsing_res_list"]
+    assert [item["block_label"] for item in parsing] == ["text", "formula"]
+    assert [item["block_bbox"] for item in parsing] == [[1, 2, 30, 20], [1, 30, 40, 50]]
+
+
+def test_sanitiser_removes_planted_secrets_in_a_zip_archive(tmp_path: Path) -> None:
+    secret = "PLANTED-SECRET-DOCUMENT-TEXT"
+    raw_zip = tmp_path / "raw.zip"
+    with zipfile.ZipFile(raw_zip, "w") as archive:
+        archive.writestr(
+            "11111111-2222-3333-4444-555555555555_content_list_v2.json",
+            json.dumps(
+                [
+                    [
+                        {
+                            "type": "paragraph",
+                            "content": {
+                                "paragraph_content": [
+                                    {"type": "text", "content": secret},
+                                    {"type": "equation_inline", "content": "SECRET_LATEX_42"},
+                                ]
+                            },
+                            "bbox": [100, 200, 300, 400],
+                        }
+                    ]
+                ]
+            ),
+        )
+        archive.writestr(
+            "11111111-2222-3333-4444-555555555555_model.json",
+            json.dumps(
+                [[{"type": "text", "bbox": [0.1, 0.2, 0.3, 0.4], "score": 0.77, "content": secret}]]
+            ),
+        )
+        archive.writestr("layout.json", json.dumps({"_version_name": "3.4.4", "pdf_info": [{"page_size": [100, 200]}]}))
+        archive.writestr("full.md", f"# {secret}\n\nSECRET_LATEX_42")
+        archive.writestr(
+            "images/1111111111111111111111111111111111111111111111111111111111111111.jpg",
+            b"\xff\xd8\xff\xe0real-original-image-bytes\xff\xd9",
+        )
+        archive.writestr("11111111-2222-3333-4444-555555555555_origin.pdf", b"%PDF-secret")
+    target = tmp_path / "out.zip"
+    BUILDER.build_mineru_fixture(raw_zip, target)
+    with zipfile.ZipFile(target) as archive:
+        names = archive.namelist()
+        assert names
+        for name in names:
+            assert not BUILDER._UUID_RE.search(name)
+        combined = "\n".join(
+            archive.read(name).decode("utf-8", errors="ignore")
+            for name in names
+            if not name.startswith("images/")
+        )
+        assert secret not in combined
+        assert "SECRET_LATEX_42" not in combined
+        assert "real-original-image-bytes" not in combined
+        image_payload = archive.read(next(name for name in names if name.startswith("images/")))
+        assert image_payload == BUILDER.SYNTHETIC_IMAGE_BYTES
+        model = json.loads(archive.read("document_model.json"))
+        assert model[0][0]["bbox"] == [0.1, 0.2, 0.3, 0.4]
+        assert model[0][0]["score"] == 0.77
+        content = json.loads(archive.read("document_content_list_v2.json"))
+        assert content[0][0]["bbox"] == [100, 200, 300, 400]
+    assert BUILDER.scan_fixture_text_for_residue("out.zip", target.read_bytes()) == []
+
+
+def test_fixture_generation_is_deterministic(tmp_path: Path) -> None:
+    secret = "DETERMINISM-SECRET"
+    raw_path = tmp_path / "raw.jsonl"
+    raw_path.write_text(
+        json.dumps(_synthetic_paddle_payload(secret), ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    first = tmp_path / "first.jsonl"
+    second = tmp_path / "second.jsonl"
+    BUILDER.build_paddle_fixture(raw_path, first)
+    BUILDER.build_paddle_fixture(raw_path, second)
+    assert first.read_bytes() == second.read_bytes()
+
+
+@pytest.mark.skipif(not AUDIT_AVAILABLE, reason="local audit package is not present")
+def test_committed_fixtures_rebuild_byte_identically_from_the_audit(tmp_path: Path) -> None:
+    paddle = tmp_path / "paddle.jsonl"
+    structure = tmp_path / "structure.jsonl"
+    mineru = tmp_path / "mineru.zip"
+    BUILDER.build_paddle_fixture(AUDIT_DIR / "paddle_raw" / "paddle_p0001_ocrv6.jsonl", paddle)
+    BUILDER.build_paddle_fixture(
+        AUDIT_DIR / "paddle_raw" / "paddle_p0001_structurev3.jsonl", structure
+    )
+    BUILDER.build_mineru_fixture(AUDIT_DIR / "mineru_raw" / "mineru_pdf6p.zip", mineru)
+    assert paddle.read_bytes() == PADDLE_FIXTURE.read_bytes()
+    assert structure.read_bytes() == STRUCTURE_FIXTURE.read_bytes()
+    assert mineru.read_bytes() == MINERU_FIXTURE.read_bytes()
+
+

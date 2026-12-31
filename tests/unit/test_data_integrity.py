@@ -7,18 +7,27 @@ that the asset chain is verified instead of being assumed.
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
+import zipfile
 from pathlib import Path
 
 import pymupdf as fitz
+import pytest
 
+import pdf_recognition_engine.engine as engine_module
+import pdf_recognition_engine.providers.mineru as mineru_module
 from pdf_recognition_engine.config import Settings
 from pdf_recognition_engine.engine import run_document
 from pdf_recognition_engine.evidence import (
+    ProviderEvidenceError,
     archive_provider_payload,
+    load_provider_index,
     verify_asset_consistency,
 )
-from pdf_recognition_engine.providers.base import ProviderError, ProviderResult
+from pdf_recognition_engine.providers.base import PageInput, ProviderError, ProviderResult
+from pdf_recognition_engine.providers.mineru import MinerUProvider
 
 
 def make_scan_pdf(path: Path) -> None:
@@ -318,3 +327,732 @@ def test_engine_rejects_an_inconsistent_asset_chain(tmp_path: Path, monkeypatch)
         assert "Asset consistency check failed" in str(error)
     else:
         raise AssertionError("inconsistent asset chain was not rejected")
+    output_root = tmp_path / "out"
+    document_id = f"doc_{hashlib.sha256(source.read_bytes()).hexdigest()[:20]}"
+    target = output_root / document_id
+    staging = output_root / f".{document_id}.staging"
+    assert not target.exists()
+    assert not list(output_root.rglob("document.json"))
+    assert (staging / "checkpoint.document.json").exists()
+    assert not (staging / "document.json").exists()
+    output_root = tmp_path / "out"
+    document_id = f"doc_{hashlib.sha256(source.read_bytes()).hexdigest()[:20]}"
+    target = output_root / document_id
+    staging = output_root / f".{document_id}.staging"
+    assert not target.exists()
+    assert not list(output_root.rglob("document.json"))
+    assert (staging / "checkpoint.document.json").exists()
+    assert not (staging / "document.json").exists()
+
+
+# ------------------------------------------------------- P1.7 atomic publish
+def _document_id(source: Path) -> str:
+    return f"doc_{hashlib.sha256(source.read_bytes()).hexdigest()[:20]}"
+
+
+def _published_paths(tmp_path: Path, source: Path) -> tuple[Path, Path, Path]:
+    output_root = tmp_path / "out"
+    document_id = _document_id(source)
+    return (
+        output_root / document_id,
+        output_root / f".{document_id}.staging",
+        output_root / f".{document_id}.previous",
+    )
+
+
+def test_successful_publish_marks_manifest_published_and_removes_staging(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    document = run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"raw jsonl bytes")},
+    )
+    target, staging, previous = _published_paths(tmp_path, source)
+    manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+
+    assert document["document"]["status"] == "completed"
+    assert manifest["artifact_state"] == "published"
+    assert manifest["checkpoint"] is False
+    assert manifest["document_status"] == "completed"
+    assert manifest["published_at"]
+    assert manifest["validated_at"]
+    assert manifest["published_at"] >= manifest["validated_at"]
+    assert not staging.exists()
+    assert not previous.exists()
+    assert (target / "document.json").is_file()
+    assert (target / "document.md").is_file()
+
+
+def test_schema_failure_leaves_no_completed_formal_artifact(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    provider = ArchiveThenSucceedProvider(b"raw jsonl bytes")
+    monkeypatch.setattr(
+        engine_module,
+        "validate_document",
+        lambda document, schema_path=None: ["injected schema failure"],
+    )
+
+    with pytest.raises(ValueError, match="JSON Schema validation"):
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": provider},
+        )
+
+    target, staging, _ = _published_paths(tmp_path, source)
+    assert not target.exists()
+    assert not list((tmp_path / "out").rglob("document.json"))
+    assert (staging / "checkpoint.document.json").exists()
+    checkpoint_manifest = json.loads(
+        (staging / "checkpoint.manifest.json").read_text(encoding="utf-8")
+    )
+    assert checkpoint_manifest["artifact_state"] == "processing"
+    assert checkpoint_manifest["checkpoint"] is True
+
+
+def test_failed_schema_rerun_preserves_existing_published_artifact(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"first payload")},
+    )
+    target, staging, _ = _published_paths(tmp_path, source)
+    old_document = (target / "document.json").read_bytes()
+    old_manifest = (target / "manifest.json").read_bytes()
+
+    monkeypatch.setattr(
+        engine_module,
+        "validate_document",
+        lambda document, schema_path=None: ["injected schema failure"],
+    )
+    with pytest.raises(ValueError, match="JSON Schema validation"):
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"second payload")},
+        )
+
+    assert (target / "document.json").read_bytes() == old_document
+    assert (target / "manifest.json").read_bytes() == old_manifest
+    assert json.loads(old_manifest)["artifact_state"] == "published"
+    assert staging.exists()
+    assert (staging / "checkpoint.document.json").exists()
+    assert not (staging / "document.json").exists()
+
+
+def test_failed_asset_rerun_preserves_existing_published_artifact(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"first payload")},
+    )
+    target, staging, _ = _published_paths(tmp_path, source)
+    old_document = (target / "document.json").read_bytes()
+
+    monkeypatch.setattr(
+        engine_module,
+        "verify_asset_consistency",
+        lambda root, assets: ["injected asset failure"],
+    )
+    with pytest.raises(ValueError, match="Asset consistency check failed"):
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"second payload")},
+        )
+
+    assert (target / "document.json").read_bytes() == old_document
+    assert json.loads((target / "manifest.json").read_text())["artifact_state"] == "published"
+    assert not (staging / "document.json").exists()
+    assert (staging / "checkpoint.document.json").exists()
+
+
+def test_manifest_failure_discards_candidate_and_resume_publishes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    provider = ArchiveThenSucceedProvider(b"raw jsonl bytes")
+    original_verify_manifest = engine_module.verify_manifest_artifacts
+    monkeypatch.setattr(
+        engine_module,
+        "verify_manifest_artifacts",
+        lambda *args, **kwargs: ["injected manifest failure"],
+    )
+
+    with pytest.raises(ValueError, match="Manifest verification failed"):
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": provider},
+        )
+
+    target, staging, _ = _published_paths(tmp_path, source)
+    assert not target.exists()
+    assert (staging / "checkpoint.document.json").exists()
+    assert not (staging / "document.json").exists()
+    assert not (staging / "document.md").exists()
+    assert not (staging / "manifest.json").exists()
+    calls_after_failure = provider.calls
+    assert calls_after_failure == 1
+
+    monkeypatch.setattr(
+        engine_module, "verify_manifest_artifacts", original_verify_manifest
+    )
+    resumed = run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": provider},
+        resume=True,
+    )
+    assert provider.calls == calls_after_failure
+    assert "Reused completed page" in resumed["processing"]["pages"][0]["route_decision"]["reason"]
+    manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["artifact_state"] == "published"
+    assert not staging.exists()
+
+
+def test_publish_interruption_before_swap_restores_old_target(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"first payload")},
+    )
+    target, staging, previous = _published_paths(tmp_path, source)
+    old_document = (target / "document.json").read_bytes()
+    old_manifest = (target / "manifest.json").read_bytes()
+
+    original_install = engine_module._install_staging_directory
+
+    def interrupted_install(staging_dir: Path, target_dir: Path) -> None:
+        raise OSError("simulated interruption during directory swap")
+
+    monkeypatch.setattr(engine_module, "_install_staging_directory", interrupted_install)
+    with pytest.raises(OSError, match="simulated interruption"):
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"second payload")},
+        )
+
+    assert (target / "document.json").read_bytes() == old_document
+    assert (target / "manifest.json").read_bytes() == old_manifest
+    assert not previous.exists()
+    validated_manifest = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
+    assert validated_manifest["artifact_state"] == "validated"
+    assert validated_manifest["checkpoint"] is False
+    assert (staging / "document.json").exists()
+
+    monkeypatch.setattr(engine_module, "_install_staging_directory", original_install)
+    resumed = run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"second payload")},
+        resume=True,
+    )
+    assert resumed["document"]["status"] == "completed"
+    manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["artifact_state"] == "published"
+    assert not staging.exists()
+    assert not previous.exists()
+
+
+def test_publish_interruption_after_install_is_finalized_on_recovery(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"first payload")},
+    )
+    target, staging, previous = _published_paths(tmp_path, source)
+    original_mark = engine_module._mark_published
+
+    def interrupted_mark(target_dir: Path) -> None:
+        raise OSError("simulated disk failure while finalising manifest")
+
+    monkeypatch.setattr(engine_module, "_mark_published", interrupted_mark)
+    with pytest.raises(OSError, match="simulated disk failure"):
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": ArchiveThenSucceedProvider(b"second payload")},
+        )
+
+    assert previous.exists()
+    assert json.loads((target / "manifest.json").read_text())["artifact_state"] == "validated"
+    assert not staging.exists()
+
+    monkeypatch.setattr(engine_module, "_mark_published", original_mark)
+    engine_module._recover_interrupted_publish(target, staging, previous)
+
+    manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["artifact_state"] == "published"
+    assert manifest["published_at"]
+    assert not previous.exists()
+    verified = engine_module.verify_manifest_artifacts(
+        target, manifest, expected_state="published"
+    )
+    assert verified == []
+
+
+# ------------------------------------------------- P1.7 evidence consistency
+def _archive_payload(
+    root: Path, payload: bytes = b'{"result": {}}\n'
+) -> dict:
+    asset, _ = archive_provider_payload(
+        root,
+        provider="paddleocr",
+        page_number=1,
+        payload=payload,
+        suffix=".jsonl",
+        asset_type="provider_raw_json",
+        api_version="api/v2",
+        model="PP-OCRv6",
+        task_type="text_ocr",
+    )
+    assert asset is not None
+    return asset
+
+
+def _index_path(root: Path) -> Path:
+    return root / "provider" / "index.json"
+
+
+def _read_index(root: Path) -> dict:
+    return json.loads(_index_path(root).read_text(encoding="utf-8"))
+
+
+def _write_index(root: Path, data: dict) -> None:
+    _index_path(root).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def test_scenario_a_existing_file_without_index_is_reindexed_on_archive(
+    tmp_path: Path,
+) -> None:
+    asset = _archive_payload(tmp_path, b'{"result": {"v": 1}}\n')
+    archived_path = tmp_path / asset["path"]
+    original_bytes = archived_path.read_bytes()
+    original_mtime = archived_path.stat().st_mtime_ns
+    _index_path(tmp_path).unlink()
+    assert load_provider_index(tmp_path) == []
+
+    reused, warnings = archive_provider_payload(
+        tmp_path,
+        provider="paddleocr",
+        page_number=1,
+        payload=original_bytes,
+        suffix=".jsonl",
+        asset_type="provider_raw_json",
+        api_version="api/v2",
+        model="PP-OCRv6",
+        task_type="text_ocr",
+    )
+
+    assert warnings == []
+    assert reused is not None
+    assert reused["asset_id"] == asset["asset_id"]
+    assert archived_path.read_bytes() == original_bytes
+    assert archived_path.stat().st_mtime_ns == original_mtime
+    index = _read_index(tmp_path)
+    assert len(index["entries"]) == 1
+    assert index["entries"][0]["asset_id"] == asset["asset_id"]
+    assert index["entries"][0]["sha256"] == asset["sha256"]
+    assert verify_asset_consistency(tmp_path, [reused]) == []
+
+
+def test_scenario_b_wrong_index_sha_is_detected_and_repaired(tmp_path: Path) -> None:
+    asset = _archive_payload(tmp_path)
+    index = _read_index(tmp_path)
+    index["entries"][0]["sha256"] = "0" * 64
+    _write_index(tmp_path, index)
+
+    problems = verify_asset_consistency(tmp_path, [asset])
+    assert any("does not match the file on disk" in problem for problem in problems)
+    assert any("sha256 does not match the document asset" in problem for problem in problems)
+
+    repaired, warnings = archive_provider_payload(
+        tmp_path,
+        provider="paddleocr",
+        page_number=1,
+        payload=b'{"result": {}}\n',
+        suffix=".jsonl",
+        asset_type="provider_raw_json",
+        api_version="api/v2",
+        model="PP-OCRv6",
+        task_type="text_ocr",
+    )
+    assert any("did not match the archived payload" in warning for warning in warnings)
+    assert repaired is not None
+    assert _read_index(tmp_path)["entries"][0]["sha256"] == asset["sha256"]
+    assert verify_asset_consistency(tmp_path, [asset]) == []
+
+
+def test_scenario_c_corrupt_index_is_recovered_with_a_recorded_event(
+    tmp_path: Path,
+) -> None:
+    asset = _archive_payload(tmp_path)
+    _index_path(tmp_path).write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ProviderEvidenceError):
+        load_provider_index(tmp_path, strict=True)
+    assert load_provider_index(tmp_path, strict=False) == []
+
+    problems = verify_asset_consistency(tmp_path, [asset])
+
+    assert problems == []
+    index = _read_index(tmp_path)
+    assert index["entries"][0]["asset_id"] == asset["asset_id"]
+    recovery = index["recovery"]
+    assert recovery["recovered_entries"] == 1
+    assert "corrupt" in recovery["reason"]
+    assert recovery["source"] == "trusted document assets + verified files on disk"
+
+
+def test_scenario_c_unrecoverable_corrupt_index_fails_explicitly(
+    tmp_path: Path,
+) -> None:
+    _archive_payload(tmp_path)
+    _index_path(tmp_path).write_text("{not valid json", encoding="utf-8")
+
+    problems = verify_asset_consistency(tmp_path, [])
+
+    assert any("provider index is corrupt and could not be recovered" in problem for problem in problems)
+    # The corrupt index is not silently replaced with an empty valid index.
+    assert _index_path(tmp_path).read_text(encoding="utf-8") == "{not valid json"
+
+
+def test_corrupt_index_is_never_silently_overwritten_by_archive(tmp_path: Path) -> None:
+    _archive_payload(tmp_path)
+    _index_path(tmp_path).write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ProviderEvidenceError, match="corrupt"):
+        archive_provider_payload(
+            tmp_path,
+            provider="paddleocr",
+            page_number=1,
+            payload=b'{"result": {}}\n',
+            suffix=".jsonl",
+            asset_type="provider_raw_json",
+            api_version="api/v2",
+            model="PP-OCRv6",
+            task_type="text_ocr",
+        )
+
+
+def test_scenario_d_missing_index_and_missing_index_record_fail(tmp_path: Path) -> None:
+    asset = _archive_payload(tmp_path)
+    _index_path(tmp_path).unlink()
+
+    problems = verify_asset_consistency(tmp_path, [asset])
+    assert any("provider index is missing for archived provider payloads" in problem for problem in problems)
+
+    _archive_payload(tmp_path)
+    index = _read_index(tmp_path)
+    index["entries"] = []
+    _write_index(tmp_path, index)
+
+    problems = verify_asset_consistency(tmp_path, [asset])
+    assert any("document asset is missing from the provider index" in problem for problem in problems)
+    assert any("archived provider file is not registered" in problem for problem in problems)
+
+
+def test_scenario_e_index_entry_missing_from_document_assets_fails(tmp_path: Path) -> None:
+    _archive_payload(tmp_path)
+
+    problems = verify_asset_consistency(tmp_path, [])
+
+    assert any("archived provider payload is missing from the document assets" in problem for problem in problems)
+
+
+def test_duplicate_index_entries_and_duplicate_asset_ids_are_detected(
+    tmp_path: Path,
+) -> None:
+    asset = _archive_payload(tmp_path)
+    index = _read_index(tmp_path)
+    index["entries"] = [index["entries"][0], dict(index["entries"][0])]
+    _write_index(tmp_path, index)
+
+    problems = verify_asset_consistency(tmp_path, [asset, dict(asset)])
+
+    assert any("duplicate provider index entry" in problem for problem in problems)
+    assert any("duplicate asset_id" in problem for problem in problems)
+
+
+def test_index_and_document_asset_field_mismatches_are_detected(tmp_path: Path) -> None:
+    asset = _archive_payload(tmp_path)
+    index = _read_index(tmp_path)
+    index["entries"][0]["page_number"] = 9
+    index["entries"][0]["provider"] = "mineru"
+    _write_index(tmp_path, index)
+
+    problems = verify_asset_consistency(tmp_path, [asset])
+
+    assert any("field page_number does not match" in problem for problem in problems)
+    assert any("field provider does not match" in problem for problem in problems)
+
+    incomplete = dict(asset)
+    incomplete.pop("api_version")
+    index = _read_index(tmp_path)
+    index["entries"][0]["page_number"] = asset["page_number"]
+    index["entries"][0]["provider"] = asset["provider"]
+    _write_index(tmp_path, index)
+
+    problems = verify_asset_consistency(tmp_path, [incomplete])
+    assert any(
+        "document asset is missing field api_version" in problem for problem in problems
+    )
+
+
+def test_asset_and_index_path_escapes_are_detected(tmp_path: Path) -> None:
+    root = tmp_path / "doc"
+    asset = _archive_payload(root)
+    escaped = tmp_path / "escape.jsonl"
+    escaped.write_bytes(b"escape")
+    bad_asset = dict(asset)
+    bad_asset["asset_id"] = "../escape.jsonl"
+    bad_asset["path"] = "../escape.jsonl"
+
+    problems = verify_asset_consistency(root, [bad_asset])
+    assert any("asset path escapes the document directory" in problem for problem in problems)
+
+    index = _read_index(root)
+    index["entries"][0]["path"] = "../escape.jsonl"
+    _write_index(root, index)
+    problems = verify_asset_consistency(root, [asset])
+    assert any("asset path escapes the document directory" in problem for problem in problems)
+
+
+def test_symlink_escape_is_detected(tmp_path: Path) -> None:
+    root = tmp_path / "doc"
+    asset = _archive_payload(root)
+    outside = tmp_path / "outside.jsonl"
+    outside.write_bytes(b"payload")
+    archived = root / asset["path"]
+    archived.unlink()
+    archived.symlink_to(outside)
+
+    problems = verify_asset_consistency(root, [asset])
+
+    assert any("symbolic link" in problem for problem in problems)
+
+
+def test_unregistered_provider_file_on_disk_is_detected(tmp_path: Path) -> None:
+    asset = _archive_payload(tmp_path)
+    orphan = tmp_path / "provider" / "paddleocr" / "orphan.jsonl"
+    orphan.write_bytes(b"orphan")
+
+    problems = verify_asset_consistency(tmp_path, [asset])
+
+    assert any("not registered in the provider index" in problem for problem in problems)
+
+
+# --------------------------------------------- P1.7 MinerU failure evidence
+def _mineru_page(root: Path) -> PageInput:
+    document_dir = root / "doc"
+    assets_dir = document_dir / "assets"
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    image = assets_dir / "page-0001.png"
+    image.write_bytes(b"rendered page")
+    return PageInput(
+        page_number=1,
+        image_path=image,
+        input_sha256=hashlib.sha256(b"rendered page").hexdigest(),
+        page_width=180.0,
+        page_height=270.0,
+        pixel_width=180,
+        pixel_height=270,
+        source_type="scanned_pdf",
+        rotation=0,
+        assets_dir=assets_dir,
+        document_dir=document_dir,
+        render_dpi=72.0,
+        source_page_asset_id="assets/page-0001.png",
+        ocr_input_asset_id="assets/page-0001.png",
+    )
+
+
+def _mineru_provider(zip_bytes: bytes) -> MinerUProvider:
+    provider = MinerUProvider(
+        Settings(mineru_api_key="test-secret", min_request_interval_seconds=0)
+    )
+
+    def fake_request_json(method: str, url: str, **kwargs):
+        if url.endswith("/file-urls/batch"):
+            return {
+                "code": 0,
+                "data": {
+                    "batch_id": "batch-1",
+                    "file_urls": ["https://upload.example/file"],
+                },
+            }
+        return {
+            "code": 0,
+            "data": {
+                "extract_result": [
+                    {
+                        "file_name": "page-0001.png",
+                        "state": "done",
+                        "full_zip_url": "https://results.example/result.zip",
+                    }
+                ]
+            },
+        }
+
+    provider._request_json = fake_request_json  # type: ignore[method-assign]
+    provider._upload_file = lambda *args, **kwargs: None  # type: ignore[method-assign]
+    provider._download_zip = lambda url: zip_bytes  # type: ignore[method-assign]
+    return provider
+
+
+def _zip_members(members: dict[str, bytes], *, compression: int = zipfile.ZIP_DEFLATED) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=compression) as archive:
+        for name, payload in members.items():
+            archive.writestr(name, payload)
+    return buffer.getvalue()
+
+
+def _assert_mineru_failure_keeps_raw_evidence(
+    page: PageInput, zip_bytes: bytes, expected_code: str | None = None
+) -> ProviderError:
+    provider = _mineru_provider(zip_bytes)
+    with pytest.raises(ProviderError) as excinfo:
+        provider.parse_page(page, "document_structure")
+    error = excinfo.value
+    if expected_code is not None:
+        assert error.code == expected_code
+    digest = hashlib.sha256(zip_bytes).hexdigest()
+    root = page.document_dir
+    assert root is not None
+    assert error.raw_payload_asset_id == "provider/mineru/page-0001.zip"
+    assert error.raw_payload_sha256 == digest
+    assert error.raw_payload_bytes == len(zip_bytes)
+    assert (root / error.raw_payload_asset_id).read_bytes() == zip_bytes
+    index = json.loads((root / "provider" / "index.json").read_text(encoding="utf-8"))
+    entries = [entry for entry in index["entries"] if entry["asset_id"] == error.raw_payload_asset_id]
+    assert len(entries) == 1
+    assert entries[0]["sha256"] == digest
+    assert entries[0]["bytes"] == len(zip_bytes)
+    assert "test-secret" not in str(error)
+    assert "Authorization" not in str(error)
+    return error
+
+
+def test_mineru_invalid_zip_failure_keeps_raw_archive(tmp_path: Path) -> None:
+    page = _mineru_page(tmp_path)
+    _assert_mineru_failure_keeps_raw_evidence(
+        page, b"this is not a zip archive", "invalid_result_archive"
+    )
+
+
+def test_mineru_zip_member_check_failure_keeps_raw_archive(tmp_path: Path) -> None:
+    page = _mineru_page(tmp_path)
+    zip_bytes = _zip_members({"images/oversized.bin": b"\0" * (2 * 1024 * 1024)})
+    _assert_mineru_failure_keeps_raw_evidence(
+        page, zip_bytes, "result_archive_ratio_limit"
+    )
+
+
+def test_mineru_image_extraction_failure_keeps_raw_archive(
+    tmp_path: Path, monkeypatch
+) -> None:
+    page = _mineru_page(tmp_path)
+    zip_bytes = _zip_members(
+        {
+            "doc_content_list_v2.json": b'[[]]',
+            "images/figure.png": b"image bytes",
+        }
+    )
+
+    def fail_write(path: Path, payload: bytes) -> None:
+        raise OSError("simulated disk full during image extraction")
+
+    monkeypatch.setattr(mineru_module, "atomic_write", fail_write)
+    _assert_mineru_failure_keeps_raw_evidence(
+        page, zip_bytes, "post_download_processing_failed"
+    )
+
+
+def test_mineru_json_parse_failure_keeps_raw_archive(tmp_path: Path) -> None:
+    page = _mineru_page(tmp_path)
+    deeply_nested = b"[" * 20000 + b"]" * 20000
+    zip_bytes = _zip_members(
+        {"doc_content_list_v2.json": deeply_nested},
+        compression=zipfile.ZIP_STORED,
+    )
+    _assert_mineru_failure_keeps_raw_evidence(
+        page, zip_bytes, "post_download_processing_failed"
+    )
+
+
+def test_mineru_adapter_member_read_failure_keeps_raw_archive(tmp_path: Path) -> None:
+    page = _mineru_page(tmp_path)
+    zip_bytes = bytearray(
+        _zip_members(
+            {"doc_content_list_v2.json": b'[["aaaa"]]'},
+            compression=zipfile.ZIP_STORED,
+        )
+    )
+    position = zip_bytes.find(b"aaaa")
+    assert position > 0
+    zip_bytes[position] = ord("b")
+    _assert_mineru_failure_keeps_raw_evidence(
+        page, bytes(zip_bytes), "post_download_processing_failed"
+    )
+
+
+def test_mineru_structured_result_conversion_failure_keeps_raw_archive(
+    tmp_path: Path, monkeypatch
+) -> None:
+    page = _mineru_page(tmp_path)
+    zip_bytes = _zip_members(
+        {
+            "doc_content_list_v2.json": json.dumps(
+                [[{"type": "paragraph", "content": {"paragraph_content": []}, "bbox": [0, 0, 100, 100]}]]
+            ).encode("utf-8")
+        }
+    )
+
+    def fail_result(*args, **kwargs):
+        raise RuntimeError("simulated structured result conversion failure")
+
+    monkeypatch.setattr(mineru_module, "ProviderResult", fail_result)
+    _assert_mineru_failure_keeps_raw_evidence(
+        page, zip_bytes, "post_download_processing_failed"
+    )
+
+

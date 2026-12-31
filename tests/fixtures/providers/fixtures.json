@@ -1,5 +1,6 @@
 {
-  "fixture_version": "1.0.0",
+  "fixture_version": "2.0.0",
+  "sanitizer_version": "2.0.0",
   "source": "P0 audit package audit/v1.1-p0 (local, never committed)",
   "classification": "desensitised real provider responses",
   "not_a_real_response": "these fixtures are transformed copies; the original audit package remains the only unmodified provider evidence",
@@ -9,49 +10,52 @@
       "source": "paddle_p0001_ocrv6.jsonl",
       "provider": "paddleocr",
       "api_version": "api/v2",
-      "desensitisation": "text, signed URLs, log id replaced; coordinates and scores kept",
-      "sha256": "02b9f7416e7c3a68577c97bc27f2e376825874dbe225c36fb3c5dec2ce79978c",
-      "bytes": 7727
+      "desensitisation": "recursive whitelist sanitiser: every text, formula, table HTML, signed URL, log id and image name replaced; coordinates, scores and structural enums kept",
+      "sanitizer_version": "2.0.0",
+      "sha256": "1ebec7cc977c31c76a8a3435e5f3f8ddbdb8e68380b3dc60c07c2adc0e1efcc3",
+      "bytes": 6107
     },
     {
       "file": "paddle_jobs_v2_structurev3.jsonl",
       "source": "paddle_p0001_structurev3.jsonl",
       "provider": "paddleocr",
       "api_version": "api/v2",
-      "desensitisation": "text, signed URLs, log id replaced; coordinates and scores kept",
-      "sha256": "c7fd2ce1c3986079cf5c2fc92b0783d1a89f57b67838d7140b4c056dd6274806",
-      "bytes": 35944
+      "desensitisation": "recursive whitelist sanitiser: every text, formula, table HTML, signed URL, log id and image name replaced; coordinates, scores and structural enums kept",
+      "sanitizer_version": "2.0.0",
+      "sha256": "e8e135eef9f1e73323d5536b7254b6085cd619fabed23fd29f0282c40e5c3960",
+      "bytes": 31586
     },
     {
       "file": "mineru_cloud_v4_page1.zip",
       "source": "mineru_pdf6p.zip",
       "provider": "mineru",
       "api_version": "api/v4",
-      "desensitisation": "text, formulas, image paths and origin pdf replaced; page geometry, model scores and structure kept",
+      "desensitisation": "recursive whitelist sanitiser: every member including model.json text and formulas, markdown, image names and image bytes replaced; document uuid replaced; page geometry, boxes, scores and structure kept",
+      "sanitizer_version": "2.0.0",
       "members": [
-        "7f164e78-d377-4c05-876a-24e5c6a9dae2_content_list_v2.json",
-        "7f164e78-d377-4c05-876a-24e5c6a9dae2_model.json",
+        "document_content_list.json",
+        "document_content_list_v2.json",
+        "document_model.json",
         "full.md",
-        "7f164e78-d377-4c05-876a-24e5c6a9dae2_content_list.json",
-        "layout.json",
-        "images/synthetic-figure-13.jpg",
-        "images/synthetic-figure-10.jpg",
-        "images/synthetic-figure-9.jpg",
-        "images/synthetic-figure-1.jpg",
-        "images/synthetic-figure-3.jpg",
-        "images/synthetic-figure-14.jpg",
-        "images/synthetic-figure-0.jpg",
-        "images/synthetic-figure-11.jpg",
-        "images/synthetic-figure-4.jpg",
-        "images/synthetic-figure-12.jpg",
-        "images/synthetic-figure-5.jpg",
-        "images/synthetic-figure-2.jpg",
-        "images/synthetic-figure-7.jpg",
-        "images/synthetic-figure-8.jpg",
-        "images/synthetic-figure-6.jpg"
+        "images/synthetic-figure-000.jpg",
+        "images/synthetic-figure-001.jpg",
+        "images/synthetic-figure-002.jpg",
+        "images/synthetic-figure-003.jpg",
+        "images/synthetic-figure-004.jpg",
+        "images/synthetic-figure-005.jpg",
+        "images/synthetic-figure-006.jpg",
+        "images/synthetic-figure-007.jpg",
+        "images/synthetic-figure-008.jpg",
+        "images/synthetic-figure-009.jpg",
+        "images/synthetic-figure-010.jpg",
+        "images/synthetic-figure-011.jpg",
+        "images/synthetic-figure-012.jpg",
+        "images/synthetic-figure-013.jpg",
+        "images/synthetic-figure-014.jpg",
+        "layout.json"
       ],
-      "sha256": "07ca46da24c0d389123489210ab37a7932a57629f9ec6839ff9962032f1bf98d",
-      "bytes": 6667
+      "sha256": "81e917b939ece07a533440eba69792bc7f3af01cb9b66c15b8710684d4fa1dca",
+      "bytes": 5438
     }
   ]
 }
