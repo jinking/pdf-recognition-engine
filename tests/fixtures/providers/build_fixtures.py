@@ -41,7 +41,7 @@ SYNTHETIC_URL_TEMPLATE = "https://example.invalid/redacted-{index:03d}"
 SYNTHETIC_MARKDOWN_TEMPLATE = "# 示例标题\n\n示例文本 {index:03d}"
 SYNTHETIC_TABLE_CELL_TEMPLATE = "示例表格单元 {index:03d}"
 SYNTHETIC_IMAGE_BYTES = b"\xff\xd8\xff\xe0synthetic-image-placeholder\xff\xd9"
-SANITIZER_VERSION = "2.0.0"
+SANITIZER_VERSION = "3.0.0"
 
 _UUID_RE = re.compile(
     r"(?<![0-9a-fA-F])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
@@ -197,6 +197,154 @@ _TEXT_KEYS = {
 }
 _SKIP_MEMBER_SUFFIXES = {".pdf", ".zip"}
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".jp2", ".tif", ".tiff"}
+# Structural keys that may pass through the sanitiser unchanged.  Any other
+# key is treated as untrusted data: it is replaced by a synthetic key name
+# instead of being copied into a public fixture.
+_KNOWN_KEYS = {
+    "_backend",
+    "_effort",
+    "_ocr_enable",
+    "_version_name",
+    "angle",
+    "bbox",
+    "block_bbox",
+    "block_content",
+    "block_id",
+    "block_label",
+    "block_order",
+    "blocks",
+    "box_thresh",
+    "boxes",
+    "cls_id",
+    "content",
+    "coordinate",
+    "dataInfo",
+    "discarded_blocks",
+    "dt_polys",
+    "errorCode",
+    "errorMsg",
+    "format_block_content",
+    "formula_region_id",
+    "formula_res_list",
+    "height",
+    "image_caption",
+    "image_footnote",
+    "image_path",
+    "image_source",
+    "images",
+    "img_path",
+    "index",
+    "inputImage",
+    "isEnd",
+    "isStart",
+    "label",
+    "latex",
+    "layoutParsingResults",
+    "layout_det_res",
+    "layout_order_res",
+    "level",
+    "limit_side_len",
+    "limit_type",
+    "lines",
+    "logId",
+    "markdown",
+    "markdown_ignore_labels",
+    "math_content",
+    "math_type",
+    "max_side_limit",
+    "merge_prev",
+    "model_settings",
+    "ocrImage",
+    "ocrResults",
+    "outputImages",
+    "overall_ocr_res",
+    "page_count",
+    "page_idx",
+    "page_number_content",
+    "page_size",
+    "para_blocks",
+    "paragraph_content",
+    "parsing_res_list",
+    "path",
+    "pdf_info",
+    "preproc_blocks",
+    "preprocessedImages",
+    "prunedResult",
+    "rec_boxes",
+    "rec_formula",
+    "rec_polys",
+    "rec_scores",
+    "rec_texts",
+    "region_det_res",
+    "result",
+    "return_word_box",
+    "score",
+    "spans",
+    "text",
+    "text_det_params",
+    "text_format",
+    "text_level",
+    "text_rec_score_thresh",
+    "text_type",
+    "textline_orientation_angles",
+    "thresh",
+    "title_content",
+    "type",
+    "unclip_ratio",
+    "use_chart_recognition",
+    "use_doc_preprocessor",
+    "use_formula_recognition",
+    "use_region_detection",
+    "use_seal_recognition",
+    "use_table_recognition",
+    "use_textline_orientation",
+    "width",
+}
+# Numeric values are kept only under these structural geometry/score keys.
+# Numbers under any other key (e.g. an unknown field such as identity_number)
+# are replaced by zero by the sanitiser and flagged by the residue scanner.
+_NUMBER_KEYS = {
+    "angle",
+    "bbox",
+    "block_bbox",
+    "block_id",
+    "block_order",
+    "box_thresh",
+    "cls_id",
+    "coordinate",
+    "dt_polys",
+    "errorCode",
+    "formula_region_id",
+    "height",
+    "index",
+    "level",
+    "limit_side_len",
+    "max_side_limit",
+    "page_idx",
+    "page_size",
+    "rec_boxes",
+    "rec_polys",
+    "rec_scores",
+    "score",
+    "text_level",
+    "text_rec_score_thresh",
+    "textline_orientation_angles",
+    "thresh",
+    "unclip_ratio",
+    "width",
+}
+_REDACTED_KEY_RE = re.compile(r"^redacted_key_\d{3,}$")
+_CANONICAL_DOCUMENT_MEMBERS = {
+    "document_model.json",
+    "document_content_list.json",
+    "document_content_list_v2.json",
+}
+_SAFE_MEMBER_NAME_RE = re.compile(
+    r"^(?:full\.md|layout\.json|"
+    r"document_model\.json|document_content_list(?:_v2)?\.json|"
+    r"member-[0-9a-f]{12}(?:\.[a-z0-9]{1,8})?|"
+    r"images/synthetic-(?:figure|image)-\d{3}\.(?:jpg|png))$"
+)
 
 
 def sha256_bytes(payload: bytes) -> str:
@@ -261,6 +409,33 @@ def _token_is_safe(value: str) -> bool:
     return False
 
 
+def _key_is_safe(key: str) -> bool:
+    """Return True when a JSON object key is structural or synthetic."""
+
+    if key in _KNOWN_KEYS:
+        return True
+    if key.startswith("$"):
+        return True
+    if _REDACTED_KEY_RE.fullmatch(key):
+        return True
+    if _token_is_safe(key):
+        return True
+    return False
+
+
+def _archive_member_name_is_safe(name: str) -> bool:
+    """Return True only for canonical or explicitly synthetic ZIP member names."""
+
+    if not name or "\\" in name or "\x00" in name:
+        return False
+    if name.startswith("/") or (len(name) > 1 and name[1] == ":"):
+        return False
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    return bool(_SAFE_MEMBER_NAME_RE.fullmatch(name))
+
+
 class _Sanitizer:
     """Deterministic recursive sanitiser with default-deny string handling."""
 
@@ -271,6 +446,8 @@ class _Sanitizer:
         self.table_counter = 0
         self.image_counter = 0
         self.image_map = dict(image_map or {})
+        self.key_counter = 0
+        self.key_map: dict[str, str] = {}
 
     def _next_text(self) -> str:
         value = synthetic_text(self.text_counter)
@@ -305,13 +482,18 @@ class _Sanitizer:
         return mapped
 
     def sanitize_key(self, key: str) -> str:
+        if key in _KNOWN_KEYS:
+            return key
         if _looks_like_url(key):
             return self._next_url()
-        if _UUID_RE.search(key):
-            return _UUID_RE.sub("document", key)
         if _looks_like_image_path(key):
             return self._map_image_path(key)
-        return key
+        mapped = self.key_map.get(key)
+        if mapped is None:
+            mapped = f"redacted_key_{self.key_counter:03d}"
+            self.key_counter += 1
+            self.key_map[key] = mapped
+        return mapped
 
     def sanitize_json(self, value: Any) -> Any:
         return self._walk(synthetic_value=None, value=value, key=None, parent_type="", container_key="")
@@ -354,6 +536,12 @@ class _Sanitizer:
             return self._sanitize_string(
                 value, key=key, parent_type=parent_type, container_key=container_key
             )
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            if key in _NUMBER_KEYS:
+                return value
+            return 0 if isinstance(value, int) else 0.0
         return value
 
     def _sanitize_string(
@@ -452,16 +640,32 @@ def sanitize_paddle_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return _Sanitizer().sanitize_json(payload)
 
 
+def _validate_archive_member_path(name: str) -> None:
+    """Reject absolute, traversal and otherwise unsafe archive member paths."""
+
+    if not name or "\\" in name or "\x00" in name:
+        raise ValueError(f"unsafe archive member path: {name!r}")
+    if name.startswith("/") or (len(name) > 1 and name[1] == ":"):
+        raise ValueError(f"unsafe archive member path: {name!r}")
+    parts = name.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"unsafe archive member path: {name!r}")
+
+
 def _sanitize_archive_member_name(name: str, image_map: dict[str, str]) -> str:
+    _validate_archive_member_path(name)
     if name in image_map:
         return image_map[name]
+    if name in {"full.md", "layout.json"}:
+        return name
     cleaned = _UUID_RE.sub("document", name)
-    if cleaned != name and cleaned.startswith("document_"):
+    if cleaned != name and cleaned in _CANONICAL_DOCUMENT_MEMBERS:
         return cleaned
-    # Defensive fallback: any unexpected member name is replaced, never kept.
-    if not cleaned or cleaned != name:
-        return f"document-{sha256_bytes(name.encode('utf-8'))[:12]}{Path(name).suffix}"
-    return cleaned
+    # Default deny: any unexpected member name is replaced by a deterministic
+    # synthetic name instead of being copied into a public fixture.
+    suffix = _member_suffix(name)
+    safe_suffix = suffix if re.fullmatch(r"\.[a-z0-9]{1,8}", suffix) else ""
+    return f"member-{sha256_bytes(name.encode('utf-8'))[:12]}{safe_suffix}"
 
 
 def build_paddle_fixture(source: Path, target: Path) -> dict[str, Any]:
@@ -522,6 +726,9 @@ def _limit_to_first_page(basename: str, parsed: Any) -> Any:
 def build_mineru_fixture(source: Path, target: Path) -> dict[str, Any]:
     with zipfile.ZipFile(source) as archive:
         members = {info.filename: archive.read(info) for info in archive.infolist()}
+
+    for member_name in members:
+        _validate_archive_member_path(member_name)
 
     image_members = sorted(
         name
@@ -591,62 +798,71 @@ def _member_suffix(name: str) -> str:
 
 
 def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
-    """Scan a fixture (JSONL or ZIP) and return every non-synthetic string."""
+    """Scan a fixture (JSONL or ZIP) and return every non-synthetic value.
+
+    The scanner is default-deny as well: strings must match a synthetic token,
+    object keys must be whitelisted structural names (or synthetic), numbers
+    are only accepted under structural geometry/score keys, and every ZIP
+    member is inspected regardless of its suffix.
+    """
 
     findings: list[str] = []
 
-    def check_value(value: Any, path: str) -> None:
+    def check_value(value: Any, path: str, key: str | None = None) -> None:
         if isinstance(value, dict):
-            for key, child in value.items():
-                check_key(key, f"{path}.{key}" if path else str(key))
-                check_value(child, f"{path}.{key}")
+            for child_key, child in value.items():
+                check_key(child_key, f"{path}.{child_key}" if path else str(child_key))
+                check_value(child, f"{path}.{child_key}" if path else str(child_key), str(child_key))
         elif isinstance(value, list):
             for index, item in enumerate(value):
-                check_value(item, f"{path}[{index}]")
+                check_value(item, f"{path}[{index}]", key)
+        elif isinstance(value, bool):
+            return
+        elif isinstance(value, (int, float)):
+            synthetic_zero = key is not None and bool(_REDACTED_KEY_RE.fullmatch(key)) and value == 0
+            if key not in _NUMBER_KEYS and not synthetic_zero:
+                findings.append(
+                    f"{name}:{path}: numeric value under non-whitelisted field {key!r}"
+                )
         elif isinstance(value, str):
             if not _token_is_safe(value):
                 findings.append(f"{name}:{path}: {value[:120]!r}")
 
     def check_key(key: Any, path: str) -> None:
         if not isinstance(key, str):
+            findings.append(f"{name}:{path}: non-string object key")
             return
-        if not _token_is_safe(key) and not key.startswith(("$",)):
-            # Keys are structural field names; only reject keys that look like
-            # URLs, UUIDs, image paths or arbitrary long prose.
-            if (
-                _looks_like_url(key)
-                or _UUID_RE.search(key)
-                or _looks_like_image_path(key)
-                or len(key) > 64
-            ):
-                findings.append(f"{name}:{path}: suspicious key {key[:120]!r}")
+        if not _key_is_safe(key):
+            findings.append(f"{name}:{path}: non-whitelisted key {key[:120]!r}")
 
     if name.endswith(".zip"):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             for member in archive.namelist():
-                check_key(member, member)
-                base = member.rsplit("/", 1)[-1]
-                if base.endswith(".json"):
+                if not _archive_member_name_is_safe(member):
+                    findings.append(
+                        f"{name}:{member}: unsafe or non-whitelisted archive member name"
+                    )
+                    continue
+                payload = archive.read(member)
+                suffix = _member_suffix(member)
+                if suffix == ".json":
                     try:
-                        parsed = json.loads(archive.read(member).decode("utf-8"))
+                        parsed = json.loads(payload.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError):
                         findings.append(f"{name}:{member}: invalid JSON")
                         continue
                     check_value(parsed, member)
-                elif base.endswith((".md", ".txt", ".html")):
-                    text = archive.read(member).decode("utf-8", errors="replace")
-                    for line in text.splitlines():
-                        if line.strip() and not _token_is_safe(text):
-                            # Markdown is allowed only when it matches the
-                            # synthetic markdown template.
-                            if not re.fullmatch(
-                                r"# 示例标题\n\n示例文本 \d{3}", text
-                            ):
-                                findings.append(f"{name}:{member}: {line[:120]!r}")
-                                break
-                elif _member_suffix(member) in _IMAGE_SUFFIXES:
-                    if archive.read(member) != SYNTHETIC_IMAGE_BYTES:
+                elif member == "full.md" or suffix in {".md", ".txt", ".html"}:
+                    text = payload.decode("utf-8", errors="replace")
+                    if text != synthetic_markdown(0):
+                        findings.append(f"{name}:{member}: non-synthetic document text")
+                elif member.startswith("images/") or suffix in _IMAGE_SUFFIXES:
+                    if payload != SYNTHETIC_IMAGE_BYTES:
                         findings.append(f"{name}:{member}: image bytes are not synthetic")
+                elif payload != b"":
+                    findings.append(
+                        f"{name}:{member}: unsupported member carries non-empty payload"
+                    )
     else:
         for line_no, line in enumerate(data.decode("utf-8").splitlines(), start=1):
             if not line.strip():

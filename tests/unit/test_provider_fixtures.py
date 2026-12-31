@@ -497,4 +497,160 @@ def test_committed_fixtures_rebuild_byte_identically_from_the_audit(tmp_path: Pa
     assert structure.read_bytes() == STRUCTURE_FIXTURE.read_bytes()
     assert mineru.read_bytes() == MINERU_FIXTURE.read_bytes()
 
+def test_unknown_json_keys_are_replaced_and_unsafe_keys_are_flagged() -> None:
+    raw_line = json.dumps({"Alice Smith": "restricted text"}, ensure_ascii=False) + "\n"
+    raw_findings = BUILDER.scan_fixture_text_for_residue("raw.jsonl", raw_line.encode())
+    assert raw_findings, "scanner must flag non-whitelisted key names"
 
+    sanitized = BUILDER.sanitize_json_payload({"Alice Smith": "restricted text"})
+    assert "Alice Smith" not in sanitized
+    assert len(sanitized) == 1
+    (key, value), = sanitized.items()
+    assert BUILDER._REDACTED_KEY_RE.fullmatch(key), key
+    assert BUILDER._token_is_safe(value)
+    clean_line = json.dumps(sanitized, ensure_ascii=False) + "\n"
+    assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", clean_line.encode()) == []
+
+
+def test_numbers_under_unknown_fields_are_removed_and_flagged() -> None:
+    payload = {"identity_number": 987654321, "nested": {"patient_card": 123456789}}
+    raw_line = json.dumps(payload, ensure_ascii=False) + "\n"
+    raw_findings = BUILDER.scan_fixture_text_for_residue("raw.jsonl", raw_line.encode())
+    assert raw_findings, "scanner must flag numbers under unknown fields"
+
+    sanitized = BUILDER.sanitize_json_payload(payload)
+    assert "identity_number" not in sanitized
+    assert "nested" not in sanitized
+    assert list(sanitized.values())[0] == 0
+    nested_value = list(sanitized.values())[1]
+    assert isinstance(nested_value, dict) and list(nested_value.values()) == [0]
+    for key in sanitized:
+        assert BUILDER._REDACTED_KEY_RE.fullmatch(key), key
+    clean_line = json.dumps(sanitized, ensure_ascii=False) + "\n"
+    assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", clean_line.encode()) == []
+
+    nested_sanitized = BUILDER.sanitize_json_payload(
+        {"outer": {"inner_number": 5551234, "inner_text": "secret note"}}
+    )
+    outer_key, outer_value = next(iter(nested_sanitized.items()))
+    assert BUILDER._REDACTED_KEY_RE.fullmatch(outer_key)
+    inner_values = list(outer_value.values())
+    assert 0 in inner_values
+    for inner_key, inner_value in outer_value.items():
+        assert BUILDER._REDACTED_KEY_RE.fullmatch(inner_key)
+        assert inner_value == 0 or BUILDER._token_is_safe(inner_value)
+
+
+def test_unknown_archive_member_names_are_renamed_and_traversal_is_rejected(
+    tmp_path: Path,
+) -> None:
+    secret = "PLANTED-SECRET-BINARY-PAYLOAD"
+    raw_zip = tmp_path / "raw.zip"
+    with zipfile.ZipFile(raw_zip, "w") as archive:
+        archive.writestr("11111111-2222-3333-4444-555555555555_content_list_v2.json", "[]")
+        archive.writestr("Alice Smith_model.json", json.dumps([[]]))
+        archive.writestr("document_alice_smith.json", "[]")
+        archive.writestr("sub/notes.txt", secret)
+        archive.writestr("payload.bin", secret.encode("utf-8"))
+        archive.writestr("full.md", f"# {secret}")
+        archive.writestr("layout.json", json.dumps({"_version_name": "3.4.4", "pdf_info": []}))
+
+    target = tmp_path / "out.zip"
+    BUILDER.build_mineru_fixture(raw_zip, target)
+    with zipfile.ZipFile(target) as archive:
+        names = archive.namelist()
+        for name in names:
+            assert BUILDER._archive_member_name_is_safe(name), name
+            assert "Alice" not in name
+            assert "alice" not in name
+            assert "payload" not in name
+            assert "notes" not in name
+        assert "document_content_list_v2.json" in names
+        assert not any(name.startswith("sub/") for name in names)
+        for name in names:
+            payload = archive.read(name)
+            assert secret.encode("utf-8") not in payload
+            if not name.endswith(".json") and not name.endswith(".md") and not name.endswith(".txt"):
+                assert payload == b""
+    assert BUILDER.scan_fixture_text_for_residue("out.zip", target.read_bytes()) == []
+
+    for bad_name in (
+        "../Alice Smith_model.json",
+        "sub/../../Alice Smith_model.json",
+        "/absolute/Alice Smith_model.json",
+        "sub\\..\\Alice Smith_model.json",
+        "C:\\secret\\Alice Smith_model.json",
+    ):
+        with pytest.raises(ValueError, match="unsafe archive member path"):
+            BUILDER._sanitize_archive_member_name(bad_name, {})
+        bad_zip = tmp_path / "bad.zip"
+        with zipfile.ZipFile(bad_zip, "w") as archive:
+            archive.writestr(bad_name, "[]")
+        with pytest.raises(ValueError, match="unsafe archive member path"):
+            BUILDER.build_mineru_fixture(bad_zip, tmp_path / "bad-out.zip")
+
+
+def test_zip_scanner_inspects_every_member_including_unknown_suffixes() -> None:
+    secret = "PLANTED-SECRET-BINARY-PAYLOAD"
+
+    def zip_bytes(members: dict[str, bytes]) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name, payload in members.items():
+                archive.writestr(name, payload)
+        return buffer.getvalue()
+
+    buffered = zip_bytes(
+        {
+            "layout.json": json.dumps(
+                {"_version_name": "3.4.4", "pdf_info": [{"page_size": [100, 200]}]}
+            ).encode(),
+            "full.md": BUILDER.synthetic_markdown(0).encode(),
+            "payload.bin": secret.encode(),
+        }
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("scan.zip", buffered)
+    assert any("payload.bin" in finding for finding in findings), findings
+
+    synthetic_binary = zip_bytes(
+        {
+            "layout.json": json.dumps(
+                {"_version_name": "3.4.4", "pdf_info": [{"page_size": [100, 200]}]}
+            ).encode(),
+            "full.md": BUILDER.synthetic_markdown(0).encode(),
+            "member-0123456789ab.bin": secret.encode(),
+        }
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("scan.zip", synthetic_binary)
+    assert any("unsupported member carries non-empty payload" in finding for finding in findings)
+
+    clean_binary = zip_bytes(
+        {
+            "layout.json": json.dumps(
+                {"_version_name": "3.4.4", "pdf_info": [{"page_size": [100, 200]}]}
+            ).encode(),
+            "full.md": BUILDER.synthetic_markdown(0).encode(),
+            "member-0123456789ab.bin": b"",
+        }
+    )
+    assert BUILDER.scan_fixture_text_for_residue("scan.zip", clean_binary) == []
+
+    raw_json = zip_bytes(
+        {
+            "document_model.json": json.dumps(
+                {"Alice Smith": "secret text", "identity_number": 987654321}
+            ).encode()
+        }
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("scan.zip", raw_json)
+    assert sum("non-whitelisted key" in finding for finding in findings) == 2
+    assert any("numeric value under non-whitelisted field" in finding for finding in findings)
+
+
+def test_zip_scanner_flags_path_traversal_member_names() -> None:
+    for bad_name in ("../Alice Smith_model.json", "/absolute.json", "sub/../../x.json"):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(bad_name, "[]")
+        findings = BUILDER.scan_fixture_text_for_residue("scan.zip", buffer.getvalue())
+        assert any("unsafe or non-whitelisted archive member name" in finding for finding in findings), findings

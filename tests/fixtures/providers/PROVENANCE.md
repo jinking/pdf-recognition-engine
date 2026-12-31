@@ -11,12 +11,16 @@ user content.
    provider responses (`paddle_raw/*.jsonl`, `mineru_raw/mineru_pdf6p.zip`,
    `page_manifest.json`).  It is local only: `.gitignore` contains `/audit/`,
    so it is never committed and never leaves the machine it was collected on.
-2. **Transform.** `build_fixtures.py` (sanitiser version 2.0.0) applies a
-   **recursive whitelist sanitiser**: every JSON value is visited at every
-   nesting level and only structural enums, geometry numbers, booleans and
+2. **Transform.** `build_fixtures.py` (sanitiser version 3.0.0) applies a
+   **recursive whitelist sanitiser**: every JSON key and value is visited at
+   every nesting level and only whitelisted structural keys, structural enums,
+   geometry/score numbers under whitelisted numeric fields, booleans and
    explicitly allowed metadata survive unchanged.  Every text fragment,
    formula, table HTML, signed URL, log id, document UUID, image member name
-   and image payload is replaced by a deterministic synthetic token.
+   and image payload is replaced by a deterministic synthetic token.  Unknown
+   keys are renamed (`redacted_key_NNN`), numbers under unknown keys become
+   `0`, unknown archive member names become `member-<sha12>`, and path
+   traversal / absolute member names are rejected.
 3. **Commit.** The transformed files and `fixtures.json` are committed under
    `tests/fixtures/providers/`.  They are the only provider evidence in the
    repository.
@@ -39,11 +43,13 @@ derived from the audited document.
 
 `fixtures.json` records the SHA-256 and byte length of every fixture.
 `tests/unit/test_provider_fixtures.py` re-computes both on every run and
-verifies **every string value at every nesting level** against the synthetic
-allow-list (not just a few keywords), scans every ZIP member including
-`_model.json`, checks image bytes are the synthetic placeholder, checks no
-UUID or signed URL remains, and verifies deterministic rebuild.  The mandatory
-tests are **never skipped**.
+verifies **every key and string value at every nesting level** against the
+synthetic/structural allow-list, checks numbers only appear under whitelisted
+fields, scans **every ZIP member regardless of suffix** (including
+`_model.json` and unknown binary members), rejects unsafe or traversal member
+names, checks image bytes are the synthetic placeholder, checks no UUID or
+signed URL remains, and verifies deterministic rebuild.  The mandatory tests
+are **never skipped**.
 
 ## Rebuilding
 
