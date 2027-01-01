@@ -70,6 +70,12 @@ def make_complex_native_pdf(path: Path) -> None:
     for row in range(6):
         page.insert_text((45, 80 + row * 36), f"Left column source line {row} has text.", fontsize=11)
         page.insert_text((340, 80 + row * 36), f"Right column source line {row} has text.", fontsize=11)
+    # Unique short formulas keep native text usable while pushing the layout
+    # complexity score to 60, so the calibrated routing rule still exercises
+    # the MinerU merge path rather than staying on native_pdf at score 40.
+    for row in range(12):
+        page.insert_text((45, 320 + row * 18), f"a{row}=1", fontsize=8)
+        page.insert_text((340, 320 + row * 18), f"b{row}=2", fontsize=8)
     document.save(path)
     document.close()
 

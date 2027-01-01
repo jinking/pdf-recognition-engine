@@ -82,7 +82,7 @@ def test_native_preflight_reports_feature_sources_and_columns(tmp_path: Path) ->
     finally:
         document.close()
 
-    assert features["feature_version"] == "1.2.0"
+    assert features["feature_version"] == "1.3.0"
     assert features["column_count_candidate"] == 2
     assert features["reading_order_risk"] is True
     assert "PyMuPDF" in features["feature_sources"]["text"]

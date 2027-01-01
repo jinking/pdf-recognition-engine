@@ -60,6 +60,24 @@ def make_math_scan_pdf(path: Path) -> None:
 def make_complex_native_pdf(path: Path) -> None:
     document = fitz.open()
     page = document.new_page(width=600, height=800)
+    for x in (40, 140, 240, 340, 440, 540):
+        page.draw_line((x, 55), (x, 295), color=(0, 0, 0), width=0.8)
+    for y in range(55, 296, 30):
+        page.draw_line((40, y), (540, y), color=(0, 0, 0), width=0.8)
+    for row in range(8):
+        for column in range(5):
+            page.insert_text(
+                (45 + column * 100, 75 + row * 30),
+                f"R{row} C{column} source",
+                fontsize=8,
+            )
+    document.save(path)
+    document.close()
+
+
+def make_two_column_native_pdf(path: Path) -> None:
+    document = fitz.open()
+    page = document.new_page(width=600, height=800)
     for row in range(6):
         page.insert_text((45, 80 + row * 36), f"Left column source line {row} has text.", fontsize=11)
         page.insert_text((340, 80 + row * 36), f"Right column source line {row} has text.", fontsize=11)
@@ -206,6 +224,25 @@ def test_successful_mineru_merge_preserves_passing_native_text(tmp_path: Path) -
     assert any(block["provider"] == "mineru" for block in page["blocks"])
     assert [attempt["provider"] for attempt in page["processing_attempts"]] == ["pymupdf", "mineru"]
     assert validate_document(document) == []
+
+
+def test_usable_two_column_native_page_stays_local_at_score_40(tmp_path: Path) -> None:
+    source = tmp_path / "two-columns.pdf"
+    make_two_column_native_pdf(source)
+
+    document = run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"mineru_vlm": SuccessfulMinerU()},
+    )
+
+    page = document["pages"][0]
+    route = document["processing"]["pages"][0]["route_decision"]
+    assert route["layout_complexity_score"] == 40
+    assert route["route"] == "native_pdf"
+    assert page["route"] == "native_pdf"
+    assert [attempt["provider"] for attempt in page["processing_attempts"]] == ["pymupdf"]
 
 
 def test_block_merge_keeps_native_table_when_provider_table_is_empty() -> None:

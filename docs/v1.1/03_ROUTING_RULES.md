@@ -2,7 +2,7 @@
 
 - 版本：V1.1.0 / P0.1 修订
 - 依据：`audit/v1.1-p0/V1.1_PROVIDER_OUTPUT_AUDIT.md`
-- 不变：V1.0 页面级路由规则（`docs/03_ROUTING_RULES.md`、代码 `routing.py` `ROUTING_RULES_VERSION=1.2.0`）
+- 页面级路由规则：以 `docs/03_ROUTING_RULES.md` 为准；代码版本 `ROUTING_RULES_VERSION=1.3.0`。合格原生文字页仅在复杂度达到 60 时升级到 MinerU。
 
 ## 1. 页面路由（不变）
 

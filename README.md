@@ -96,6 +96,8 @@ output/doc_<sha256-prefix>/
 
 固定的 10 份 OCR 测试样本集用于比较不同引擎的识别质量：`OCR_Test_Set_V1.zip`（含 samples/、ground_truth/、raw_sources/、metadata/、reports/ 与可复现的下载/构建/校验脚本）。样本 01 是本机个人扫描件，规则要求仅限本地测试环境使用，因此不在 ZIP 内分发，包内提供重建脚本与来源说明（`REGENERATE_LOCAL_SAMPLES.md`）；本地构建树保留完整 10 份。Ground Truth 全部来自数据集官方标注或 PDF 自身文字层，未使用任何 OCR 引擎输出充当参考答案；缺失字段按 unavailable / partial 标记。构建与许可结论见包内 `reports/SAMPLE_AUDIT.md`、`GROUND_TRUTH_AUDIT.md`、`LICENSE_AUDIT.md` 与 `ACCEPTANCE_CRITERIA.md`。
 
+路由规则 1.3.0 将合格原生文字页升级到 MinerU 的阈值设为复杂度 60；0–59 分保留本地 `native_pdf`。扫描页中单个分数线索不再触发结构路由，至少 3 个候选才计入强公式信号。以上是本地路由校准，不代表识别准确率已验证。
+
 ## 验收命令
 
 ```bash

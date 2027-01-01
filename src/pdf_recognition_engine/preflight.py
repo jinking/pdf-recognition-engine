@@ -8,7 +8,7 @@ from typing import Any
 
 from PIL import Image
 
-FEATURE_VERSION = "1.2.0"
+FEATURE_VERSION = "1.3.0"
 _FORMULA_RE = re.compile(r"(?:\\(?:frac|sqrt|sum|int)|[∑∫√≤≥≠≈±]|\b\w+\s*[=<>]\s*[-+\w])")
 
 
@@ -157,7 +157,6 @@ def analyze_image_page(
     score_parts = {
         "fraction_visual_candidates": (
             30 if fraction_candidates is not None and fraction_candidates >= 3
-            else 20 if fraction_candidates
             else 0
         ),
         "multiple_visual_columns": 20 if columns is not None and columns >= 2 else 0,
@@ -393,7 +392,10 @@ def _fraction_visual_candidates(
     threshold: int,
 ) -> int:
     possible: list[tuple[int, int, int]] = []
-    minimum_width = max(8, int(width * 0.012))
+    # Ordinary printed glyphs contain many short horizontal strokes. Requiring
+    # a fraction bar to span a larger share of the page avoids promoting those
+    # strokes to formula evidence on dense Chinese text scans.
+    minimum_width = max(8, int(width * 0.025))
     maximum_width = int(width * 0.14)
     for x0, x1, y0, y1, area in components:
         component_width = x1 - x0 + 1

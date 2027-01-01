@@ -1,11 +1,11 @@
-"""Deterministic page-level routing rules (initial, uncalibrated V1.0)."""
+"""Deterministic page-level routing rules with local V1.0 threshold calibration."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
 
-ROUTING_RULES_VERSION = "1.2.0"
+ROUTING_RULES_VERSION = "1.3.0"
 
 
 @dataclass(frozen=True)
@@ -68,11 +68,11 @@ def route_page(features: dict[str, Any], source_type: str) -> RouteDecision:
             score,
         )
     if features.get("native_text_passes"):
-        if score >= 40:
+        if score >= 60:
             return RouteDecision(
                 "mineru_vlm",
                 "document_structure",
-                "Native text is usable, but page structure has a strong complexity signal; preserve native text as fallback",
+                "Native text is usable, but page structure has a very strong complexity signal; preserve native text as fallback",
                 ("mineru_vlm", "native_pdf"),
                 score,
             )
