@@ -62,7 +62,26 @@ _COMPARED_ENTRY_FIELDS = (
 
 
 class ProviderEvidenceError(ValueError):
-    """Raised when provider evidence is corrupt or cannot be safely updated."""
+    """Raised when provider evidence is corrupt or cannot be safely updated.
+
+    When the raw payload file was already written before the failure (for
+    example a corrupt provider index prevented the index update), the exception
+    carries the archived payload identity so the caller can still attach the
+    raw evidence to the failed attempt.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        raw_payload_asset_id: str | None = None,
+        raw_payload_sha256: str | None = None,
+        raw_payload_bytes: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.raw_payload_asset_id = raw_payload_asset_id
+        self.raw_payload_sha256 = raw_payload_sha256
+        self.raw_payload_bytes = raw_payload_bytes
 
 
 @dataclass
@@ -148,18 +167,24 @@ def archive_provider_payload(
         else:  # pragma: no cover - SHA-256 collision guard
             raise ProviderEvidenceError("Could not allocate a unique archive file name")
 
+    relative_path = target_path.relative_to(root).as_posix()
     if sha256_file(target_path) != digest:
         raise ProviderEvidenceError(
-            "Archived provider payload bytes do not match the archive digest"
+            "Archived provider payload bytes do not match the archive digest",
+            raw_payload_asset_id=relative_path,
+            raw_payload_sha256=digest,
+            raw_payload_bytes=len(payload),
         )
 
-    relative_path = target_path.relative_to(root).as_posix()
     index_path = root / PROVIDER_ARCHIVE_DIRNAME / PROVIDER_INDEX_FILENAME
     index_state = _read_provider_index(index_path)
     if index_state.state == "corrupt":
         raise ProviderEvidenceError(
             "Provider raw payload index is corrupt and cannot be safely updated: "
-            f"{index_state.error}"
+            f"{index_state.error}",
+            raw_payload_asset_id=relative_path,
+            raw_payload_sha256=digest,
+            raw_payload_bytes=len(payload),
         )
     warnings: list[str] = []
     repairs = list(index_state.repair_log)

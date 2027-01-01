@@ -26,8 +26,10 @@ from pdf_recognition_engine.evidence import (
     load_provider_index,
     verify_asset_consistency,
 )
+from pdf_recognition_engine.ingestion import PageAsset
 from pdf_recognition_engine.providers.base import PageInput, ProviderError, ProviderResult
 from pdf_recognition_engine.providers.mineru import MinerUProvider
+from pdf_recognition_engine.routing import RouteDecision
 
 
 def make_scan_pdf(path: Path) -> None:
@@ -345,7 +347,7 @@ def test_engine_rejects_an_inconsistent_asset_chain(tmp_path: Path, monkeypatch)
     assert not (staging / "document.json").exists()
 
 
-# ------------------------------------------------------- P1.7 atomic publish
+# ------------------------------------------------ P1.7 recoverable publish
 def _document_id(source: Path) -> str:
     return f"doc_{hashlib.sha256(source.read_bytes()).hexdigest()[:20]}"
 
@@ -1056,3 +1058,110 @@ def test_mineru_structured_result_conversion_failure_keeps_raw_archive(
     )
 
 
+def test_archive_error_on_corrupt_index_carries_raw_payload_identity(tmp_path: Path) -> None:
+    root = tmp_path / "doc"
+    index_path = _index_path(root)
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text("{not valid json", encoding="utf-8")
+    payload = _zip_members({"doc_content_list_v2.json": b"[[]]"})
+
+    with pytest.raises(ProviderEvidenceError, match="corrupt") as excinfo:
+        archive_provider_payload(
+            root,
+            provider="mineru",
+            page_number=1,
+            payload=payload,
+            suffix=".zip",
+            asset_type="provider_raw_zip",
+            api_version="api/v4",
+            model="vlm",
+            task_type="document_structure",
+        )
+
+    error = excinfo.value
+    digest = hashlib.sha256(payload).hexdigest()
+    assert error.raw_payload_asset_id == "provider/mineru/page-0001.zip"
+    assert error.raw_payload_sha256 == digest
+    assert error.raw_payload_bytes == len(payload)
+    assert (root / "provider" / "mineru" / "page-0001.zip").read_bytes() == payload
+    assert index_path.read_text(encoding="utf-8") == "{not valid json"
+
+
+def test_mineru_corrupt_index_failure_keeps_raw_zip_identity(tmp_path: Path) -> None:
+    page = _mineru_page(tmp_path)
+    root = page.document_dir
+    assert root is not None
+    index_path = _index_path(root)
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text("{not valid json", encoding="utf-8")
+    zip_bytes = _zip_members({"doc_content_list_v2.json": b"[[]]"})
+    provider = _mineru_provider(zip_bytes)
+
+    with pytest.raises(ProviderError) as excinfo:
+        provider.parse_page(page, "document_structure")
+
+    error = excinfo.value
+    digest = hashlib.sha256(zip_bytes).hexdigest()
+    assert error.code == "provider_evidence_error"
+    assert error.raw_payload_asset_id == "provider/mineru/page-0001.zip"
+    assert error.raw_payload_sha256 == digest
+    assert error.raw_payload_bytes == len(zip_bytes)
+    assert (root / error.raw_payload_asset_id).read_bytes() == zip_bytes
+    assert index_path.read_text(encoding="utf-8") == "{not valid json"
+    assert "test-secret" not in str(error)
+    assert "Authorization" not in str(error)
+
+
+def test_engine_failed_attempt_keeps_raw_zip_when_provider_index_is_corrupt(
+    tmp_path: Path,
+) -> None:
+    page = _mineru_page(tmp_path)
+    root = page.document_dir
+    assert root is not None
+    index_path = _index_path(root)
+    index_path.parent.mkdir(parents=True, exist_ok=True)
+    index_path.write_text("{not valid json", encoding="utf-8")
+    zip_bytes = _zip_members({"doc_content_list_v2.json": b"[[]]"})
+    provider = _mineru_provider(zip_bytes)
+    asset = PageAsset(
+        page_number=page.page_number,
+        image_path=page.image_path,
+        image_sha256=page.input_sha256,
+        page_width=page.page_width,
+        page_height=page.page_height,
+        pixel_width=page.pixel_width,
+        pixel_height=page.pixel_height,
+        rotation=page.rotation,
+        source_type=page.source_type,
+        render_dpi=72.0,
+        preflight={},
+    )
+    decision = RouteDecision(
+        "mineru_vlm",
+        "document_structure",
+        "corrupt-index regression",
+        ("mineru_vlm",),
+        0,
+    )
+    result = engine_module._process_page(
+        asset,
+        decision,
+        tmp_path / "source.pdf",
+        None,
+        {"mineru_vlm": provider},
+        Settings(cache_dir=tmp_path / "cache", output_dir=tmp_path / "out"),
+        0,
+        page.assets_dir,
+        page.source_page_asset_id,
+    )
+
+    attempt = result["processing_attempts"][0]
+    digest = hashlib.sha256(zip_bytes).hexdigest()
+    assert result["status"] == "failed"
+    assert attempt["status"] == "failed"
+    assert attempt["error_code"] == "provider_evidence_error"
+    assert attempt["raw_payload_asset_id"] == "provider/mineru/page-0001.zip"
+    assert attempt["raw_payload_sha256"] == digest
+    assert attempt["raw_payload_bytes"] == len(zip_bytes)
+    assert (root / "provider" / "mineru" / "page-0001.zip").read_bytes() == zip_bytes
+    assert index_path.read_text(encoding="utf-8") == "{not valid json"

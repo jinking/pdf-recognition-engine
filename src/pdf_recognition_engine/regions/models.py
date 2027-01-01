@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Protocol
 
@@ -46,12 +47,53 @@ class PageContext:
     asset_path_map: Mapping[str, str] = field(default_factory=dict)
 
     @property
-    def effective_dpi(self) -> float | None:
-        if self.render_dpi:
-            return float(self.render_dpi)
-        if self.page_width_pt > 0:
-            return self.pixel_width / self.page_width_pt * 72.0
-        return None
+    def recorded_dpi(self) -> float | None:
+        """Return the explicitly recorded render DPI, or ``None`` if invalid.
+
+        A missing, non-finite or non-positive ``render_dpi`` is not replaced by
+        an estimate: geometry verification must never derive its own expected
+        value from the pixel size it is supposed to cross-check.
+        """
+
+        if self.render_dpi is None or isinstance(self.render_dpi, bool):
+            return None
+        try:
+            value = float(self.render_dpi)
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(value) or value <= 0:
+            return None
+        return value
+
+    @property
+    def derived_dpi(self) -> float | None:
+        """DPI inferred from page and pixel sizes (informational only).
+
+        This is a derived diagnostic value.  It is never used to decide whether
+        geometry is trusted, because it is computed from the pixel dimensions
+        that a real DPI cross-check is meant to validate.
+        """
+
+        values = (
+            self.page_width_pt,
+            self.page_height_pt,
+            self.pixel_width,
+            self.pixel_height,
+        )
+        if any(isinstance(value, bool) for value in values):
+            return None
+        try:
+            numbers = [float(value) for value in values]
+        except (TypeError, ValueError):
+            return None
+        if not all(math.isfinite(value) and value > 0 for value in numbers):
+            return None
+        width_pt, height_pt, pixel_width, _pixel_height = numbers
+        visible_width = height_pt if self.rotation in {90, 270} else width_pt
+        if visible_width <= 0:
+            return None
+        dpi = pixel_width / visible_width * 72.0
+        return dpi if math.isfinite(dpi) else None
 
     @property
     def ocr_input_matches_render(self) -> bool:

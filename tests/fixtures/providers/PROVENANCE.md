@@ -11,16 +11,18 @@ user content.
    provider responses (`paddle_raw/*.jsonl`, `mineru_raw/mineru_pdf6p.zip`,
    `page_manifest.json`).  It is local only: `.gitignore` contains `/audit/`,
    so it is never committed and never leaves the machine it was collected on.
-2. **Transform.** `build_fixtures.py` (sanitiser version 3.0.0) applies a
+2. **Transform.** `build_fixtures.py` (sanitiser version 4.0.0) applies a
    **recursive whitelist sanitiser**: every JSON key and value is visited at
-   every nesting level and only whitelisted structural keys, structural enums,
-   geometry/score numbers under whitelisted numeric fields, booleans and
-   explicitly allowed metadata survive unchanged.  Every text fragment,
+   every nesting level and only whitelisted structural keys, structural enums
+   inside explicit enum fields, geometry/score numbers under whitelisted
+   numeric fields, booleans/null under explicit boolean/null field whitelists
+   and explicitly allowed metadata survive unchanged.  Every text fragment,
    formula, table HTML, signed URL, log id, document UUID, image member name
    and image payload is replaced by a deterministic synthetic token.  Unknown
    keys are renamed (`redacted_key_NNN`), numbers under unknown keys become
-   `0`, unknown archive member names become `member-<sha12>`, and path
-   traversal / absolute member names are rejected.
+   `0`, booleans and nulls under unknown fields are dropped, unknown archive
+   member names become `member-<sha12>`, duplicate archive member names are
+   rejected, and path traversal / absolute member names are rejected.
 3. **Commit.** The transformed files and `fixtures.json` are committed under
    `tests/fixtures/providers/`.  They are the only provider evidence in the
    repository.
@@ -33,8 +35,8 @@ user content.
 | array lengths and pairing of `rec_texts` / `rec_scores` / `rec_polys` | every LaTeX formula (`rec_formula`, `latex`, `math_content`) |
 | pixel coordinates and `dataInfo` sizes | every table HTML text node |
 | normalised 0–1000 bboxes, `model.json` boxes/scores and `layout.json` page geometry | every signed URL, upload/result URL and log id |
-| structural enums (types, labels, config enums) | document UUID and every member file name derived from it |
-| boolean / numeric flags | image file names and image bytes (all replaced with a fixed synthetic placeholder) |
+| structural enums (types, labels, config enums) only under enum fields | document UUID and every member file name derived from it |
+| whitelisted boolean / null fields and numeric flags | unknown-field booleans/nulls, unknown numeric values, image file names and image bytes (all replaced or dropped) |
 
 The synthetic images are generated locally by the build script; they are not
 derived from the audited document.
@@ -44,9 +46,11 @@ derived from the audited document.
 `fixtures.json` records the SHA-256 and byte length of every fixture.
 `tests/unit/test_provider_fixtures.py` re-computes both on every run and
 verifies **every key and string value at every nesting level** against the
-synthetic/structural allow-list, checks numbers only appear under whitelisted
-fields, scans **every ZIP member regardless of suffix** (including
-`_model.json` and unknown binary members), rejects unsafe or traversal member
+synthetic/structural allow-list (with enum words accepted only under explicit
+enum keys), checks numbers only appear under whitelisted fields, checks
+booleans/nulls only appear under their explicit field whitelists, scans
+**every ZIP member regardless of suffix** (including `_model.json` and unknown
+binary members), rejects duplicate member names and unsafe or traversal member
 names, checks image bytes are the synthetic placeholder, checks no UUID or
 signed URL remains, and verifies deterministic rebuild.  The mandatory tests
 are **never skipped**.

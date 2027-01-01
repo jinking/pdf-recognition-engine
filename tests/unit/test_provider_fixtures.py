@@ -190,23 +190,25 @@ def _iter_fixture_json_strings():
                     yield from _walk_strings(json.loads(line))
 
 
-def _walk_strings(value, path: str = "$"):
+def _walk_strings(value, path: str = "$", key: str | None = None):
     if isinstance(value, dict):
-        for key, child in value.items():
-            assert not BUILDER._looks_like_url(key)
-            assert not BUILDER._UUID_RE.search(key)
-            assert len(key) <= 64
-            yield from _walk_strings(child, f"{path}.{key}")
+        for child_key, child in value.items():
+            assert not BUILDER._looks_like_url(child_key)
+            assert not BUILDER._UUID_RE.search(child_key)
+            assert len(child_key) <= 64
+            yield from _walk_strings(child, f"{path}.{child_key}", child_key)
     elif isinstance(value, list):
         for index, child in enumerate(value):
-            yield from _walk_strings(child, f"{path}[{index}]")
+            yield from _walk_strings(child, f"{path}[{index}]", key)
     elif isinstance(value, str):
-        yield path, value
+        yield path, value, key
 
 
 def test_every_json_string_at_every_nesting_level_is_synthetic() -> None:
-    for path, value in _iter_fixture_json_strings():
-        assert BUILDER._token_is_safe(value), f"{path} contains non-synthetic value"
+    for path, value, key in _iter_fixture_json_strings():
+        assert BUILDER._token_is_safe(value, key=key), (
+            f"{path} under key {key!r} contains non-synthetic value"
+        )
 
 
 def test_all_zip_members_are_scanned_and_free_of_residue() -> None:
@@ -250,12 +252,12 @@ def test_model_json_text_formulas_and_scores_are_sanitised() -> None:
         for key in ("content", "text", "latex"):
             if key in item and item[key] is not None:
                 assert isinstance(item[key], str)
-                assert BUILDER._token_is_safe(item[key]), item[key]
+                assert BUILDER._token_is_safe(item[key], key=key), item[key]
         if "bbox" in item:
             assert all(isinstance(value, (int, float)) for value in item["bbox"])
         if "score" in item and item["score"] is not None:
             assert isinstance(item["score"], (int, float))
-        assert BUILDER._token_is_safe(str(item.get("type")))
+        assert BUILDER._token_is_safe(str(item.get("type")), key="type")
 
 
 def test_no_uuid_signed_url_or_credential_markers_remain_anywhere() -> None:
@@ -308,7 +310,9 @@ def test_paddle_fixtures_keep_coordinates_and_scores_but_no_payload_text() -> No
         ocr = result["ocrResults"][0]["prunedResult"]
         assert len(ocr["rec_texts"]) == len(ocr["rec_polys"])
         assert len(ocr["rec_texts"]) == len(ocr["rec_scores"])
-        assert all(BUILDER._token_is_safe(text) for text in ocr["rec_texts"])
+        assert all(
+            BUILDER._token_is_safe(text, key="rec_texts") for text in ocr["rec_texts"]
+        )
         assert all(
             isinstance(score, (int, float)) and not isinstance(score, bool)
             for score in ocr["rec_scores"]
@@ -674,3 +678,143 @@ def test_zip_scanner_flags_path_traversal_member_names() -> None:
             archive.writestr(bad_name, "[]")
         findings = BUILDER.scan_fixture_text_for_residue("scan.zip", buffer.getvalue())
         assert any("unsafe or non-whitelisted archive member name" in finding for finding in findings), findings
+
+
+
+def test_boolean_and_null_values_under_unknown_fields_are_dropped_and_flagged() -> None:
+    payload = {
+        "patient_has_condition": True,
+        "patient_is_smoker": False,
+        "medical_flag": None,
+        "nested": {
+            "deep": [{"has_issue": True, "empty": None}, False, None, "kept text"]
+        },
+        "use_table_recognition": True,
+        "return_word_box": False,
+        "block_order": None,
+        "content": None,
+        "page_count": None,
+    }
+    raw_line = json.dumps(payload, ensure_ascii=False) + "\n"
+    raw_findings = BUILDER.scan_fixture_text_for_residue("raw.jsonl", raw_line.encode())
+    assert any("boolean under non-whitelisted field" in f for f in raw_findings), raw_findings
+    assert any("null under non-whitelisted field" in f for f in raw_findings), raw_findings
+
+    sanitized = BUILDER.sanitize_json_payload(payload)
+    for dropped in (
+        "patient_has_condition",
+        "patient_is_smoker",
+        "medical_flag",
+        "nested",
+    ):
+        assert dropped not in sanitized
+    for dropped_value in ("patient_has_condition", "patient_is_smoker", "medical_flag"):
+        assert dropped_value not in sanitized
+    assert sanitized["use_table_recognition"] is True
+    assert sanitized["return_word_box"] is False
+    assert sanitized["block_order"] is None
+    assert sanitized["content"] is None
+    assert sanitized["page_count"] is None
+    # The nested object keeps only renamed keys and safe synthetic values.
+    nested_out = [value for key, value in sanitized.items() if BUILDER._REDACTED_KEY_RE.fullmatch(key)]
+    assert len(nested_out) == 1
+    clean_line = json.dumps(sanitized, ensure_ascii=False) + "\n"
+    assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", clean_line.encode()) == []
+
+    nested_payload = {
+        "container": {
+            "patient_has_condition": True,
+            "patient_is_smoker": False,
+            "medical_flag": None,
+            "text": "sensitive note",
+        }
+    }
+    nested_sanitized = BUILDER.sanitize_json_payload(nested_payload)
+    container_key, container = next(iter(nested_sanitized.items()))
+    assert BUILDER._REDACTED_KEY_RE.fullmatch(container_key), container_key
+    assert container == {"text": "示例文本 000"}
+    nested_line = json.dumps(nested_sanitized, ensure_ascii=False) + "\n"
+    assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", nested_line.encode()) == []
+
+
+def test_boolean_and_null_bypass_is_flagged_in_jsonl_and_zip() -> None:
+    payload = {"patient_has_condition": True, "medical_flag": None}
+    raw_line = json.dumps(payload, ensure_ascii=False) + "\n"
+
+    jsonl_findings = BUILDER.scan_fixture_text_for_residue("raw.jsonl", raw_line.encode())
+    assert any("boolean under non-whitelisted field" in f for f in jsonl_findings), jsonl_findings
+    assert any("null under non-whitelisted field" in f for f in jsonl_findings), jsonl_findings
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("document_model.json", "[[{\"flag\": true, \"empty\": null}]]")
+    zip_findings = BUILDER.scan_fixture_text_for_residue("raw.zip", buffer.getvalue())
+    assert any("boolean under non-whitelisted field" in f for f in zip_findings), zip_findings
+    assert any("null under non-whitelisted field" in f for f in zip_findings), zip_findings
+
+    assert BUILDER.sanitize_json_payload(payload) == {}
+
+
+def test_enum_values_are_only_accepted_under_enum_fields() -> None:
+    raw_line = json.dumps({"rec_texts": ["text"], "label": "text"}, ensure_ascii=False) + "\n"
+    findings = BUILDER.scan_fixture_text_for_residue("raw.jsonl", raw_line.encode())
+    assert any("rec_texts" in finding for finding in findings), findings
+    assert not any("label" in finding for finding in findings), findings
+
+    for key in ("text", "content", "rec_texts"):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("document_model.json", json.dumps({key: ["image"]}, ensure_ascii=False))
+        findings = BUILDER.scan_fixture_text_for_residue("raw.zip", buffer.getvalue())
+        assert findings, f"{key} must not accept enum words as arbitrary text"
+
+    sanitized = BUILDER.sanitize_json_payload({"rec_texts": ["text"], "label": "text"})
+    assert sanitized["rec_texts"] == ["示例文本 000"]
+    assert sanitized["label"] == "text"
+    clean_line = json.dumps(sanitized, ensure_ascii=False) + "\n"
+    assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", clean_line.encode()) == []
+
+    # Enum values are only legal under the explicit enum keys.
+    allowed = json.dumps(
+        {"label": "text", "type": "paragraph", "block_label": "image"}, ensure_ascii=False
+    ) + "\n"
+    assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", allowed.encode()) == []
+
+
+def test_zip_scanner_rejects_duplicate_member_names_and_checks_every_entry(tmp_path: Path) -> None:
+    def duplicate_zip(members: list[tuple[str, str]]) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name, payload in members:
+                archive.writestr(name, payload)
+        return buffer.getvalue()
+
+    # Earlier hidden member carries a key that would be skipped if the scanner
+    # only read the last member by filename.
+    hidden_secret = duplicate_zip(
+        [
+            ("document_model.json", json.dumps({"Alice Smith": "secret"})),
+            ("document_model.json", "[]"),
+        ]
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("dup.zip", hidden_secret)
+    assert any("duplicate archive member name" in f for f in findings), findings
+    assert any("non-whitelisted key" in f for f in findings), findings
+
+    clean_then_secret = duplicate_zip(
+        [
+            ("document_model.json", "[]"),
+            ("document_model.json", json.dumps({"Alice Smith": "secret"})),
+        ]
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("dup.zip", clean_then_secret)
+    assert any("duplicate archive member name" in f for f in findings), findings
+
+
+
+    duplicate_input = tmp_path / "duplicate-input.zip"
+    with zipfile.ZipFile(duplicate_input, "w") as archive:
+        archive.writestr("document_model.json", "[]")
+        archive.writestr("document_model.json", "[[{}]]")
+    with pytest.raises(ValueError, match="duplicate archive member name"):
+        BUILDER.build_mineru_fixture(duplicate_input, tmp_path / "out.zip")

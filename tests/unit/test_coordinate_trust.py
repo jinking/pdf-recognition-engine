@@ -31,6 +31,7 @@ from pdf_recognition_engine.regions import (
     PageContext,
     assess_page_geometry,
     ensure_same_frame,
+    expected_render_pixels,
     verify_page_geometry,
 )
 
@@ -727,3 +728,75 @@ def test_production_pipeline_records_geometry_and_rotated_pdf_points(
     }
     assert adapter_extra["coordinate_frames"]["source_page"]["page_width_pt"] == 180.0
 
+
+
+def test_missing_render_dpi_is_never_trusted_and_derived_dpi_is_separate() -> None:
+    context = make_context(render_dpi=None)
+    assert context.recorded_dpi is None
+    assert context.derived_dpi == pytest.approx(144.0)
+    assert expected_render_pixels(context) is None
+
+    assessment = assess_page_geometry(context)
+    assert assessment.trusted is False
+    assert assessment.expected_render_px is None
+    assert any("Render DPI is missing" in problem for problem in assessment.problems)
+
+    result = PaddleAIStudioJobsV2Adapter().parse(paddle_payload(), context)
+    assert result.regions[0].alignment_status == "unverified"
+    assert result.blocks[0]["bbox"] is None
+    assert any("Render DPI is missing" in warning for warning in result.warnings)
+
+    recorded = make_context(render_dpi=200.0)
+    assert recorded.recorded_dpi == 200.0
+    assert recorded.derived_dpi == pytest.approx(144.0)
+    assert expected_render_pixels(recorded) == pytest.approx((277.77777777777777, 555.5555555555555))
+
+    rotated = make_context(
+        page_width_pt=100.0,
+        page_height_pt=200.0,
+        pixel_width=400,
+        pixel_height=200,
+        rotation=90,
+        render_dpi=None,
+    )
+    assert rotated.recorded_dpi is None
+    assert rotated.derived_dpi == pytest.approx(144.0)
+
+
+@pytest.mark.parametrize(
+    "overrides,expected_message",
+    [
+        ({"render_dpi": float("nan")}, "Render DPI is not finite"),
+        ({"render_dpi": float("inf")}, "Render DPI is not finite"),
+        ({"render_dpi": -144.0}, "Render DPI is not positive"),
+        ({"page_width_pt": float("nan")}, "non-finite pdf point size"),
+        ({"page_height_pt": float("inf")}, "non-finite pdf point size"),
+        ({"pixel_width": float("nan")}, "non-finite render pixel size"),
+        ({"pixel_height": float("inf")}, "non-finite render pixel size"),
+        ({"rotation": float("nan")}, "not one of 0/90/180/270 degrees"),
+    ],
+)
+def test_non_finite_or_invalid_geometry_is_never_trusted(
+    overrides: dict, expected_message: str
+) -> None:
+    assessment = assess_page_geometry(make_context(**overrides))
+    assert assessment.trusted is False
+    assert any(expected_message in problem for problem in assessment.problems), assessment.problems
+    assert evaluation_finite(assessment.as_dict())
+    result = PaddleAIStudioJobsV2Adapter().parse(
+        paddle_payload(), make_context(**overrides)
+    )
+    assert result.regions[0].alignment_status == "unverified"
+    assert result.blocks[0]["bbox"] is None
+    assert result.regions[0].bbox is not None
+    assert result.regions[0].provider_bbox is not None
+
+
+def evaluation_finite(value) -> bool:
+    if isinstance(value, dict):
+        return all(evaluation_finite(item) for item in value.values())
+    if isinstance(value, list):
+        return all(evaluation_finite(item) for item in value)
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return True

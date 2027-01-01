@@ -1066,7 +1066,12 @@ def _mark_published(target: Path) -> None:
 
 
 def _recover_interrupted_publish(target: Path, staging: Path, previous: Path) -> None:
-    """Finish or roll back a directory swap interrupted between renames."""
+    """Finish or roll back a two-step directory swap interrupted between renames.
+
+    Publication is a recoverable single-process publish, not a single atomic
+    directory exchange; this recovery runs at the start of the next document
+    run to finish or roll back an interrupted swap.
+    """
 
     if previous.exists():
         if not target.exists():
@@ -1080,7 +1085,18 @@ def _recover_interrupted_publish(target: Path, staging: Path, previous: Path) ->
 
 
 def _publish_staging(staging: Path, target: Path, previous: Path) -> None:
-    """Atomically promote a validated staging directory to the final target."""
+    """Promote a validated staging directory with a recoverable two-step publish.
+
+    The validated candidate is moved into place with two directory renames
+    (``target -> previous`` then ``staging -> target``).  This is a
+    **recoverable publish**, not a single atomic directory exchange: while the
+    two renames are in flight the formal target directory may be temporarily
+    absent, and a crash between them is repaired by
+    :func:`_recover_interrupted_publish` on the next run.  The design assumes a
+    single-process CLI with no concurrent readers of the output directory; if
+    concurrent reads are ever required, a versioned-directory plus atomic
+    pointer-switch scheme would be needed instead.
+    """
 
     if previous.exists():
         shutil.rmtree(previous, ignore_errors=True)

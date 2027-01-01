@@ -32,6 +32,7 @@ def make_page(tmp_path: Path) -> PageInput:
         source_type="scanned_pdf",
         rotation=0,
         assets_dir=tmp_path / "assets",
+        render_dpi=144.0,
     )
 
 

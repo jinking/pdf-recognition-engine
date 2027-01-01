@@ -7,9 +7,10 @@ payload is replaced by a synthetic token.  No user document content, exam
 material or credential is copied.
 
 Design: **recursive whitelist sanitisation**.  Every JSON value is visited
-recursively; only structural enum values, geometry numbers, booleans and
-explicitly allowed metadata survive unchanged.  Every other string is replaced
-by a deterministic synthetic token (text, formula, URL, UUID or image name).
+recursively; only whitelisted structural keys, structural enum values in enum
+fields, geometry numbers, whitelisted booleans/nulls and explicitly allowed
+metadata survive unchanged.  Every other string is replaced by a deterministic
+synthetic token (text, formula, URL, UUID or image name).
 This is intentionally default-deny: a field the sanitiser has never seen is
 replaced rather than passed through.
 
@@ -41,7 +42,7 @@ SYNTHETIC_URL_TEMPLATE = "https://example.invalid/redacted-{index:03d}"
 SYNTHETIC_MARKDOWN_TEMPLATE = "# 示例标题\n\n示例文本 {index:03d}"
 SYNTHETIC_TABLE_CELL_TEMPLATE = "示例表格单元 {index:03d}"
 SYNTHETIC_IMAGE_BYTES = b"\xff\xd8\xff\xe0synthetic-image-placeholder\xff\xd9"
-SANITIZER_VERSION = "3.0.0"
+SANITIZER_VERSION = "4.0.0"
 
 _UUID_RE = re.compile(
     r"(?<![0-9a-fA-F])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
@@ -333,6 +334,30 @@ _NUMBER_KEYS = {
     "unclip_ratio",
     "width",
 }
+# Booleans are kept only under these structural flag fields.  Booleans and
+# nulls under any other key are dropped by the sanitiser and flagged by the
+# residue scanner, so an unknown field cannot leak a sensitive flag or a
+# nullable personal identifier through its value.
+_BOOL_KEYS = {
+    "_ocr_enable",
+    "format_block_content",
+    "isEnd",
+    "isStart",
+    "merge_prev",
+    "return_word_box",
+    "use_chart_recognition",
+    "use_doc_preprocessor",
+    "use_formula_recognition",
+    "use_region_detection",
+    "use_seal_recognition",
+    "use_table_recognition",
+    "use_textline_orientation",
+}
+_NULL_KEYS = {
+    "block_order",
+    "content",
+    "page_count",
+}
 _REDACTED_KEY_RE = re.compile(r"^redacted_key_\d{3,}$")
 _CANONICAL_DOCUMENT_MEMBERS = {
     "document_model.json",
@@ -376,23 +401,27 @@ def _looks_like_image_path(value: str) -> bool:
     return bool(_IMAGE_PATH_RE.search(text)) or text.startswith("images/")
 
 
-def _token_is_safe(value: str) -> bool:
-    """Return True when a string is an unambiguous synthetic/structural token.
+def _token_is_safe(value: str, *, key: str | None = None) -> bool:
+    """Return True when a string is a safe synthetic/structural token.
 
     This is the shared safety predicate used by the build script and by the
-    fixture safety tests.  Anything not matching one of these exact patterns
-    is treated as unexplained residual data and fails the safety check.
+    fixture safety tests.  Enum words (``text``, ``image``, ``table`` ...) are
+    only accepted under an explicit enum field; they are never accepted as
+    arbitrary OCR text.  Anything not matching one of these exact patterns is
+    treated as unexplained residual data and fails the safety check.
     """
 
     if value == "":
         return True
-    if value in _ALLOWED_ENUM_VALUES:
+    if key in _ENUM_KEYS and value in _ALLOWED_ENUM_VALUES:
         return True
-    if value in {PLACEHOLDER_LOG_ID, PLACEHOLDER_UUID}:
+    if key == "logId" and value == PLACEHOLDER_LOG_ID:
         return True
-    if value == "Success":
+    if value == PLACEHOLDER_UUID:
         return True
-    if _VERSION_RE.match(value):
+    if key == "errorMsg" and value == "Success":
+        return True
+    if key == "_version_name" and _VERSION_RE.match(value):
         return True
     if re.fullmatch(r"示例文本 \d{3}", value):
         return True
@@ -416,7 +445,9 @@ def _key_is_safe(key: str) -> bool:
         return True
     if _REDACTED_KEY_RE.fullmatch(key):
         return True
-    if _token_is_safe(key):
+    if re.fullmatch(r"https://example\.invalid/[A-Za-z0-9._/-]+", key):
+        return True
+    if re.fullmatch(r"images/synthetic-(?:figure|image)-\d{3}\.jpg", key):
         return True
     return False
 
@@ -434,8 +465,16 @@ def _archive_member_name_is_safe(name: str) -> bool:
     return bool(_SAFE_MEMBER_NAME_RE.fullmatch(name))
 
 
+_DROP = object()
+
+
 class _Sanitizer:
-    """Deterministic recursive sanitiser with default-deny string handling."""
+    """Deterministic recursive sanitiser with default-deny handling.
+
+    Unknown keys are renamed, unknown strings become synthetic tokens, unknown
+    numbers become zero, and booleans/nulls outside their explicit whitelists
+    are dropped from objects and arrays.
+    """
 
     def __init__(self, image_map: dict[str, str] | None = None) -> None:
         self.text_counter = 0
@@ -494,7 +533,10 @@ class _Sanitizer:
         return mapped
 
     def sanitize_json(self, value: Any) -> Any:
-        return self._walk(synthetic_value=None, value=value, key=None, parent_type="", container_key="")
+        sanitized = self._walk(
+            synthetic_value=None, value=value, key=None, parent_type="", container_key=""
+        )
+        return None if sanitized is _DROP else sanitized
 
     def _walk(
         self,
@@ -510,32 +552,49 @@ class _Sanitizer:
             current_type = str(value.get("type") or value.get("block_label") or "").lower()
             output: dict[str, Any] = {}
             for child_key, child_value in value.items():
-                safe_key = self.sanitize_key(str(child_key))
-                output[safe_key] = self._walk(
+                child_name = str(child_key)
+                if isinstance(child_value, bool) and child_name not in _BOOL_KEYS:
+                    continue
+                if child_value is None and child_name not in _NULL_KEYS:
+                    continue
+                safe_key = self.sanitize_key(child_name)
+                sanitized = self._walk(
                     synthetic_value=None,
                     value=child_value,
-                    key=str(child_key),
+                    key=child_name,
                     parent_type=current_type or parent_type,
                     container_key=key or "",
                 )
+                if sanitized is _DROP:
+                    continue
+                output[safe_key] = sanitized
             return output
         if isinstance(value, list):
-            return [
-                self._walk(
+            output_items: list[Any] = []
+            for item in value:
+                if isinstance(item, bool) and key not in _BOOL_KEYS:
+                    continue
+                if item is None and key not in _NULL_KEYS:
+                    continue
+                sanitized = self._walk(
                     synthetic_value=None,
                     value=item,
                     key=key,
                     parent_type=parent_type,
                     container_key=container_key,
                 )
-                for item in value
-            ]
+                if sanitized is _DROP:
+                    continue
+                output_items.append(sanitized)
+            return output_items
         if isinstance(value, str):
             return self._sanitize_string(
                 value, key=key, parent_type=parent_type, container_key=container_key
             )
+        if value is None:
+            return None if key in _NULL_KEYS else _DROP
         if isinstance(value, bool):
-            return value
+            return value if key in _BOOL_KEYS else _DROP
         if isinstance(value, (int, float)):
             if key in _NUMBER_KEYS:
                 return value
@@ -723,7 +782,11 @@ def _limit_to_first_page(basename: str, parsed: Any) -> Any:
 
 def build_mineru_fixture(source: Path, target: Path) -> dict[str, Any]:
     with zipfile.ZipFile(source) as archive:
-        members = {info.filename: archive.read(info) for info in archive.infolist()}
+        members: dict[str, bytes] = {}
+        for info in archive.infolist():
+            if info.filename in members:
+                raise ValueError(f"duplicate archive member name: {info.filename!r}")
+            members[info.filename] = archive.read(info)
 
     for member_name in members:
         _validate_archive_member_path(member_name)
@@ -798,10 +861,12 @@ def _member_suffix(name: str) -> str:
 def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
     """Scan a fixture (JSONL or ZIP) and return every non-synthetic value.
 
-    The scanner is default-deny as well: strings must match a synthetic token,
-    object keys must be whitelisted structural names (or synthetic), numbers
-    are only accepted under structural geometry/score keys, and every ZIP
-    member is inspected regardless of its suffix.
+    The scanner is default-deny and mirrors the sanitiser: strings must match a
+    synthetic token or a structural enum in an enum field; object keys must be
+    whitelisted structural names (or synthetic); numbers are only accepted
+    under structural geometry/score keys; booleans and nulls are accepted only
+    under their explicit field whitelists; every ZIP member is inspected
+    regardless of suffix and duplicate member names are rejected.
     """
 
     findings: list[str] = []
@@ -814,8 +879,14 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
         elif isinstance(value, list):
             for index, item in enumerate(value):
                 check_value(item, f"{path}[{index}]", key)
+        elif value is None:
+            if key is not None and key not in _NULL_KEYS:
+                findings.append(f"{name}:{path}: null under non-whitelisted field {key!r}")
         elif isinstance(value, bool):
-            return
+            if key not in _BOOL_KEYS:
+                findings.append(
+                    f"{name}:{path}: boolean under non-whitelisted field {key!r}"
+                )
         elif isinstance(value, (int, float)):
             synthetic_zero = key is not None and bool(_REDACTED_KEY_RE.fullmatch(key)) and value == 0
             if key not in _NUMBER_KEYS and not synthetic_zero:
@@ -823,7 +894,7 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
                     f"{name}:{path}: numeric value under non-whitelisted field {key!r}"
                 )
         elif isinstance(value, str):
-            if not _token_is_safe(value):
+            if not _token_is_safe(value, key=key):
                 findings.append(f"{name}:{path}: {value[:120]!r}")
 
     def check_key(key: Any, path: str) -> None:
@@ -835,13 +906,21 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
 
     if name.endswith(".zip"):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for member in archive.namelist():
+            seen_members: set[str] = set()
+            for info in archive.infolist():
+                member = info.filename
+                if member in seen_members:
+                    findings.append(
+                        f"{name}:{member}: duplicate archive member name"
+                    )
+                    continue
+                seen_members.add(member)
                 if not _archive_member_name_is_safe(member):
                     findings.append(
                         f"{name}:{member}: unsafe or non-whitelisted archive member name"
                     )
                     continue
-                payload = archive.read(member)
+                payload = archive.read(info)
                 suffix = _member_suffix(member)
                 if suffix == ".json":
                     try:
@@ -924,7 +1003,12 @@ def main(argv: list[str] | None = None) -> int:
                     collect_sensitive(child, path + "[]")
             elif isinstance(value, str):
                 stripped = value.strip()
-                if len(stripped) >= 4 and not _token_is_safe(stripped):
+                if (
+                    len(stripped) >= 4
+                    and stripped not in _ALLOWED_ENUM_VALUES
+                    and not _VERSION_RE.match(stripped)
+                    and not _token_is_safe(stripped)
+                ):
                     if not _looks_like_url(stripped) and not _UUID_RE.fullmatch(stripped):
                         sensitive.add(stripped)
 

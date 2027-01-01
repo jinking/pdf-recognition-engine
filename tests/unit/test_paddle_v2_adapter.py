@@ -345,6 +345,7 @@ def test_normalize_wrapper_returns_adapter_blocks_and_warnings(tmp_path) -> None
         pixel_width=200,
         pixel_height=400,
         source_type="scanned_pdf",
+        render_dpi=144.0,
     )
     blocks, warnings = normalize_paddle_jsonl(encode(ocrv6_payload()), page)
 
