@@ -512,6 +512,26 @@ def test_unknown_json_keys_are_replaced_and_unsafe_keys_are_flagged() -> None:
     assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", clean_line.encode()) == []
 
 
+def test_dollar_prefixed_unknown_keys_are_flagged_in_jsonl_and_zip() -> None:
+    payload = {"$Alice Smith": "示例文本 000"}
+    raw_line = json.dumps(payload, ensure_ascii=False) + "\n"
+
+    findings = BUILDER.scan_fixture_text_for_residue("raw.jsonl", raw_line.encode())
+    assert any("non-whitelisted key" in finding for finding in findings), findings
+
+    sanitized = BUILDER.sanitize_json_payload(payload)
+    (safe_key, _), = sanitized.items()
+    assert BUILDER._REDACTED_KEY_RE.fullmatch(safe_key), safe_key
+    clean_line = json.dumps(sanitized, ensure_ascii=False) + "\n"
+    assert BUILDER.scan_fixture_text_for_residue("clean.jsonl", clean_line.encode()) == []
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("document_model.json", json.dumps(payload, ensure_ascii=False))
+    findings = BUILDER.scan_fixture_text_for_residue("raw.zip", buffer.getvalue())
+    assert any("non-whitelisted key" in finding for finding in findings), findings
+
+
 def test_numbers_under_unknown_fields_are_removed_and_flagged() -> None:
     payload = {"identity_number": 987654321, "nested": {"patient_card": 123456789}}
     raw_line = json.dumps(payload, ensure_ascii=False) + "\n"

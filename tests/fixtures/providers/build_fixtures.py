@@ -414,8 +414,6 @@ def _key_is_safe(key: str) -> bool:
 
     if key in _KNOWN_KEYS:
         return True
-    if key.startswith("$"):
-        return True
     if _REDACTED_KEY_RE.fullmatch(key):
         return True
     if _token_is_safe(key):
