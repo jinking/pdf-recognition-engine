@@ -7,6 +7,23 @@ from pdf_recognition_engine.quality import evaluate_page_quality
 
 
 def _record(blocks: list[dict], route: str) -> dict:
+    provider = "mineru" if route == "mineru_vlm" else "paddleocr"
+    source_asset_id = "source_page"
+    payload_asset_id = f"raw_{provider}"
+    regions = []
+    for index, block in enumerate(blocks):
+        region_id = f"{route}_region_{index + 1}"
+        block["provider"] = provider
+        block["region_ids"] = [region_id]
+        regions.append(
+            {
+                "region_id": region_id,
+                "page_number": 1,
+                "provider": provider,
+                "source_asset_id": source_asset_id,
+                "provider_payload_asset_id": payload_asset_id,
+            }
+        )
     return {
         "page_number": 1,
         "status": "completed",
@@ -15,10 +32,14 @@ def _record(blocks: list[dict], route: str) -> dict:
         "page_width": 200.0,
         "page_height": 200.0,
         "coordinate_system": "pdf_point",
-        "regions": [],
+        "source_page_asset_id": source_asset_id,
+        "regions": regions,
         "blocks": blocks,
         "warnings": [],
-        "assets": [],
+        "assets": [
+            {"asset_id": source_asset_id, "type": "source_page_image"},
+            {"asset_id": payload_asset_id, "type": "provider_raw_json"},
+        ],
         "processing_attempts": [],
     }
 

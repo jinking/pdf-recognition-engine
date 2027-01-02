@@ -497,22 +497,28 @@ def test_paddle_queue_full_http_400_is_retryable_transport_failure() -> None:
 
 
 def test_quality_fallback_requires_matching_provider_capabilities() -> None:
-    _, plan = plan_route(
-        {"source_type": "scanned_pdf", "formula_visual_candidate_count": 4},
-        "scanned_pdf",
+    plan = RoutePlan(
+        primary="mineru_vlm",
+        fallbacks=("paddle_text_ocr", "paddle_structure"),
+        task_type="document_structure",
+        max_attempts=2,
+        retry_policy={},
+        escalation_conditions=(),
+        budget_policy={},
+        reason="capability filter unit test",
     )
     text_only = RecordingProvider("paddleocr", "paddleocr")
     structure = RecordingProvider("paddleocr", "paddleocr")
 
     assert next_escalation_candidate(
         plan,
-        [plan.primary],
+        ["mineru_vlm"],
         {"paddle_text_ocr": text_only},
         required_capabilities={"formulas"},
     ) is None
     assert next_escalation_candidate(
         plan,
-        [plan.primary],
-        {"paddle_structure": structure},
+        ["mineru_vlm"],
+        {"paddle_text_ocr": text_only, "paddle_structure": structure},
         required_capabilities={"formulas"},
     ) == "paddle_structure"
