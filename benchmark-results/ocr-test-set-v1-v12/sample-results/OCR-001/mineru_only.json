@@ -1,0 +1,173 @@
+{
+  "sample_id": "OCR-001",
+  "category": "chinese_ocr_scan",
+  "mode": "mineru_only",
+  "duration_seconds": 135.806169,
+  "error_type": null,
+  "ground_truth_status": "unavailable",
+  "engine": {
+    "document_id": "doc_ddc9c30eb7b2e4240333",
+    "document_status": "completed",
+    "page_count": 6,
+    "routes": {
+      "mineru_vlm": 6
+    },
+    "pages_completed": 6,
+    "pages_partial": 0,
+    "pages_failed": 0,
+    "provider_calls": 6,
+    "escalation_count": 0,
+    "pages_needing_review": 2,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 6,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 2,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "formula: Preflight detected 9 formula candidate(s) but no formula block was recovered"
+        ],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 3,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 4,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "formula: Preflight detected 3 formula candidate(s) but no formula block was recovered"
+        ],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 5,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 6,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-001",
+    "ground_truth_status": "unavailable",
+    "ground_truth_coverage": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human",
+    "ground_truth_unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human",
+    "scoring_status": "not_available",
+    "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human",
+    "pages_scored": [],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "not_available",
+        "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human"
+      },
+      "numeric": {
+        "status": "not_available",
+        "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human"
+      },
+      "table": {
+        "status": "not_available",
+        "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human"
+      },
+      "formula": {
+        "status": "not_available",
+        "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human"
+      },
+      "reading_order": {
+        "status": "not_available",
+        "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human"
+      },
+      "coordinate": {
+        "status": "not_available",
+        "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human"
+      },
+      "performance": {
+        "status": "not_available",
+        "unavailable_reason": "page geometry and page images are provided (raw_sources/original_images/01_scan/); text, layout, table and formula reference answers are missing and must be transcribed by a human"
+      }
+    }
+  }
+}

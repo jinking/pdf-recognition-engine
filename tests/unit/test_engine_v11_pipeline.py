@@ -107,9 +107,9 @@ def test_native_page_emits_v11_with_registered_page_render_asset(tmp_path: Path)
     output_dir = tmp_path / "out" / document["document"]["document_id"]
     manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
 
-    assert document["schema_version"] == "1.1.0"
+    assert document["schema_version"] == "1.2.0"
     assert validate_document(document) == []
-    assert manifest["schema_version"] == "1.1.0"
+    assert manifest["schema_version"] == "1.2.0"
     assert manifest["adapters"] == []
     assert page["route"] == "native_pdf"
     assert page["render_dpi"] == 200.0
@@ -229,7 +229,7 @@ def test_paddle_document_end_to_end_passes_v11_schema(tmp_path: Path) -> None:
     payload = json.loads(raw_bytes.decode("utf-8").splitlines()[0])
     pruned = payload["result"]["ocrResults"][0]["prunedResult"]
 
-    assert document["schema_version"] == "1.1.0"
+    assert document["schema_version"] == "1.2.0"
     assert validate_document(document) == []
     assert page["route"] == "paddle_text_ocr"
     assert page["status"] == "completed"
@@ -237,7 +237,8 @@ def test_paddle_document_end_to_end_passes_v11_schema(tmp_path: Path) -> None:
     assert page["source_transform_status"] == "identity"
     assert len(page["regions"]) == len(pruned["rec_texts"])
     assert all(region["page_number"] == 1 for region in page["regions"])
-    assert page["blocks"][0]["source_region"] == page["regions"][0]
+    assert "source_region" not in page["blocks"][0]
+    assert page["blocks"][0]["region_ids"] == [page["regions"][0]["region_id"]]
     assert page["blocks"][0]["recognition"]["raw_text_available"] is True
     assert page["blocks"][0]["recognition"]["detection_score"] is None
     x0, y0, x1, y1 = page["blocks"][0]["bbox"]
@@ -414,7 +415,7 @@ def test_mineru_replay_through_engine_passes_v11_schema(tmp_path: Path) -> None:
     output_dir = tmp_path / "out" / document["document"]["document_id"]
     manifest = json.loads((output_dir / "manifest.json").read_text(encoding="utf-8"))
 
-    assert document["schema_version"] == "1.1.0"
+    assert document["schema_version"] == "1.2.0"
     assert validate_document(document) == []
     assert page["route"] in {"mineru_vlm", "mixed"}
     assert page["regions"]
@@ -424,7 +425,14 @@ def test_mineru_replay_through_engine_passes_v11_schema(tmp_path: Path) -> None:
     assert all(region["provider_bbox"]["coordinate_system"] == "normalized_0_1000" for region in page["regions"])
     provider_blocks = [block for block in page["blocks"] if block.get("provider") == "mineru"]
     assert provider_blocks
-    assert all(isinstance(block.get("source_region"), dict) for block in provider_blocks)
+    region_ids = {region["region_id"] for region in page["regions"]}
+    assert provider_blocks
+    assert all(
+        block.get("region_ids")
+        and set(block["region_ids"]).issubset(region_ids)
+        and "source_region" not in block
+        for block in provider_blocks
+    )
     assert any(
         isinstance(attempt.get("adapter"), dict)
         and attempt["adapter"].get("adapter_name") == "mineru_cloud_v4"
@@ -435,7 +443,7 @@ def test_mineru_replay_through_engine_passes_v11_schema(tmp_path: Path) -> None:
     assert raw_asset["type"] == "provider_raw_zip"
     assert raw_asset["sha256"] == hashlib.sha256(zip_bytes).hexdigest()
     assert (output_dir / raw_asset_id).read_bytes() == zip_bytes
-    assert manifest["schema_version"] == "1.1.0"
+    assert manifest["schema_version"] == "1.2.0"
     assert any(item["adapter_name"] == "mineru_cloud_v4" for item in manifest["adapters"])
 
 

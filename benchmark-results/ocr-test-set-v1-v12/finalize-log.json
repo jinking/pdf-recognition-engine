@@ -1,0 +1,36 @@
+{
+  "reruns": [
+    {
+      "sample_id": "OCR-002",
+      "mode": "paddle_only",
+      "reason": "provider queue/400 failure on page 1",
+      "duration_seconds": 221.655065,
+      "document_status": "partial",
+      "error_type": null
+    },
+    {
+      "sample_id": "OCR-002",
+      "mode": "smart_routing",
+      "reason": "engine error ValueError",
+      "duration_seconds": 254.792297,
+      "document_status": "completed",
+      "error_type": null
+    },
+    {
+      "sample_id": "OCR-010",
+      "mode": "smart_routing",
+      "reason": "engine error ValueError",
+      "duration_seconds": 83.670242,
+      "document_status": "completed",
+      "error_type": null
+    },
+    {
+      "sample_id": "OCR-008",
+      "mode": "smart_routing",
+      "reason": "missing row",
+      "duration_seconds": 53.190636,
+      "document_status": "completed",
+      "error_type": null
+    }
+  ]
+}

@@ -431,6 +431,23 @@ def _image_suffix(url: str, content_type: str) -> str | None:
     return content_suffixes.get(content_type.split(";", 1)[0].strip().lower())
 
 
+# PaddleOCR AI Studio returns HTTP 400 with this business code when the shared
+# job submission queue is full (observed in real benchmark runs: HTTP 400,
+# {"code": 10010, "msg": "任务提交队列已满，请稍后重试"}).  It is a transient
+# capacity signal, not a malformed request, so it must stay retryable.
+_PADDLE_RETRYABLE_BUSINESS_CODES = {10010}
+
+
+def _business_error_code(response: requests.Response) -> Any:
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    if isinstance(payload, dict):
+        return payload.get("code")
+    return None
+
+
 def _decode_response(response: requests.Response, provider: str, retryable: bool = False) -> dict[str, Any]:
     try:
         if response.status_code == 429:
@@ -442,6 +459,13 @@ def _decode_response(response: requests.Response, provider: str, retryable: bool
         if 300 <= response.status_code < 400:
             raise ProviderError(provider, "unexpected_redirect", "Provider API redirected unexpectedly")
         if response.status_code >= 400:
+            if _business_error_code(response) in _PADDLE_RETRYABLE_BUSINESS_CODES:
+                raise ProviderError(
+                    provider,
+                    "provider_queue_full",
+                    "Provider rejected the request because its job queue is full; retry later",
+                    True,
+                )
             raise ProviderError(provider, f"http_{response.status_code}", "Provider rejected the request")
         try:
             body = json.loads(

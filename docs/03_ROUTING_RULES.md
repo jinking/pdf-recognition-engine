@@ -1,6 +1,6 @@
 # PDF Recognition Engine V1.0 --- 页面路由规范
 
--   文档状态：初始规则及 1.3.0 本地阈值校准
+-   文档状态：初始规则、1.3.0 本地阈值校准；1.4.0 仅追加可执行 RoutePlan 与质量驱动升级层（阈值逻辑未变）
 -   版本：V1.0
 -   重要说明：阈值属于初始配置，必须通过开发集校准；不得宣称为已验证的准确率边界。
 
@@ -100,6 +100,15 @@ confidence 等同于真实识别准确率。 - 因单页失败而重新处理整
 - 扫描页：30 分及以上使用 MinerU；20～29 使用 PaddleOCR Structure；0～19 使用 PaddleOCR Text。单个模糊的分数线索不计入复杂度；至少 3 个视觉分数候选才加 30 分。
 
 1.3.0 的阈值调整依据是 OCR_Test_Set_V1 的本地预检分数和生成的路由夹具，不是人工识别准确率验证。不得只凭分数覆盖强制升级信号。
+
+V1.2（路由规则 1.4.0）不改变上述初始路由判定，在其上增加：
+
+- 可执行计划 `RoutePlan`（primary / fallbacks / max_attempts / retry_policy / escalation_conditions / budget_policy / reason / rules_version），每页最多 2 次 Provider 调用、最多 1 次升级，不允许循环；
+- 质量门禁：Provider 返回成功不等于页面成功，由 `quality/` 七维度评估后决定 accept / escalate / partial / review；
+- 三类失败分开记录：`transport_or_service`（同 Provider 重试）、`invalid_result`（切换到下一引擎）、`quality_below_bar`（按维度与预算升级）；
+- 原生文字保护：原生文字通过的页面仅因 warning 不升级到 OCR，hard failure 升级后保留原生文本。
+
+完整说明见 `docs/v1.2/04_SMART_ROUTING_AND_ESCALATION.md`。
 
 ## 5. 第三关：路由决策表
 

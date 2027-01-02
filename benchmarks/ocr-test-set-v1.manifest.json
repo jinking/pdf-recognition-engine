@@ -1,0 +1,78 @@
+{
+  "manifest_version": "1.2.0",
+  "dataset": "OCR_Test_Set_V1",
+  "description": "V1.2 four-mode benchmark manifest for OCR_Test_Set_V1 (10 samples, 31 pages). The dataset is not committed to the repository; unpack or build OCR_Test_Set_V1 next to the repository root so that OCR_Test_Set_V1/samples and OCR_Test_Set_V1/ground_truth exist relative to this manifest.",
+  "ground_truth_root": "../OCR_Test_Set_V1/ground_truth",
+  "samples": [
+    {
+      "sample_id": "OCR-001",
+      "path": "../OCR_Test_Set_V1/samples/01_中文扫描件.pdf",
+      "category": "chinese_ocr_scan",
+      "source_note": "local scan; 6 pages; no text layer",
+      "ground_truth": "01"
+    },
+    {
+      "sample_id": "OCR-002",
+      "path": "../OCR_Test_Set_V1/samples/02_原生文本.pdf",
+      "category": "native_text",
+      "source_note": "arXiv; 12 pages; embedded text layer",
+      "ground_truth": "02"
+    },
+    {
+      "sample_id": "OCR-003",
+      "path": "../OCR_Test_Set_V1/samples/03_复杂表格.pdf",
+      "category": "complex_table",
+      "source_note": "Marmot Table v1.0; 1 page; merged cells and multi-level header",
+      "ground_truth": "03"
+    },
+    {
+      "sample_id": "OCR-004",
+      "path": "../OCR_Test_Set_V1/samples/04_数学公式.pdf",
+      "category": "math_formula",
+      "source_note": "Marmot Math v1.0 + OmniDocBench demo; 2 pages; scanned and digital formula pages",
+      "ground_truth": "04"
+    },
+    {
+      "sample_id": "OCR-005",
+      "path": "../OCR_Test_Set_V1/samples/05_双栏学术论文.pdf",
+      "category": "two_column_academic",
+      "source_note": "OmniDocBench; 1 page; double-column paper with tables",
+      "ground_truth": "05"
+    },
+    {
+      "sample_id": "OCR-006",
+      "path": "../OCR_Test_Set_V1/samples/06_模糊中文教材.pdf",
+      "category": "low_resolution_scan",
+      "source_note": "OmniDocBench; 1 page; low-resolution colourful textbook scan",
+      "ground_truth": "06"
+    },
+    {
+      "sample_id": "OCR-007",
+      "path": "../OCR_Test_Set_V1/samples/07_中文表单.pdf",
+      "category": "chinese_form",
+      "source_note": "XFUND; 2 pages; key-value form fields",
+      "ground_truth": "07"
+    },
+    {
+      "sample_id": "OCR-008",
+      "path": "../OCR_Test_Set_V1/samples/08_手写混合文档.pdf",
+      "category": "handwriting_mixed",
+      "source_note": "OmniDocBench; 2 pages; printed template with handwriting",
+      "ground_truth": "08"
+    },
+    {
+      "sample_id": "OCR-009",
+      "path": "../OCR_Test_Set_V1/samples/09_旋转排版文档.pdf",
+      "category": "rotated_layout",
+      "source_note": "OmniDocBench controlled derivative; 1 page; rotated layout",
+      "ground_truth": "09"
+    },
+    {
+      "sample_id": "OCR-010",
+      "path": "../OCR_Test_Set_V1/samples/10_混合页面.pdf",
+      "category": "mixed_page",
+      "source_note": "composite of arXiv + local scan + XFUND; 3 pages; native and scanned pages",
+      "ground_truth": "10"
+    }
+  ]
+}

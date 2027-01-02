@@ -107,7 +107,7 @@ def test_offline_end_to_end_chain_produces_a_verifiable_document(tmp_path: Path)
     # Document JSON and schema validation.
     assert validate_document(persisted) == []
     assert persisted["document"]["status"] == "completed"
-    assert persisted["schema_version"] == "1.1.0"
+    assert persisted["schema_version"] == "1.2.0"
 
     # Routing decision is recorded: the initial decision stays auditable even
     # when the page is later escalated to another provider.

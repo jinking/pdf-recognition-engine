@@ -4,8 +4,12 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .cache/
-output/
-benchmark-results/
+/output/
+# Benchmark artifacts are local by default; only the curated V1.2 OCR_Test_Set_V1
+# report (no runs/ raw provider payloads, no dataset) is tracked for evidence.
+benchmark-results/*
+!/benchmark-results/ocr-test-set-v1-v12/
+/benchmark-results/ocr-test-set-v1-v12/runs/
 benchmarks/*.local.json
 dist/
 build/
@@ -14,4 +18,5 @@ build/
 /audit/
 /ocr_test_set_build/
 /OCR_Test_Set_V1.zip
+/OCR_Test_Set_V1
 .DS_Store

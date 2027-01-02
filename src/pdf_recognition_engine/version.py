@@ -26,9 +26,9 @@ this module.
 
 from __future__ import annotations
 
-ENGINE_VERSION = "1.1.0"
-SCHEMA_VERSION = "1.1.0"
-MANIFEST_VERSION = "1.1.0"
+ENGINE_VERSION = "1.2.0"
+SCHEMA_VERSION = "1.2.0"
+MANIFEST_VERSION = "1.2.0"
 
 PADDLE_ADAPTER_VERSION = "1.1.0"
 MINERU_CLOUD_ADAPTER_VERSION = "1.1.0"
@@ -40,7 +40,7 @@ ADAPTER_VERSIONS: dict[str, str] = {
     "mineru_middle_json": MINERU_MIDDLE_ADAPTER_VERSION,
 }
 
-SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", SCHEMA_VERSION)
+SUPPORTED_SCHEMA_VERSIONS: tuple[str, ...] = ("1.0.0", "1.1.0", SCHEMA_VERSION)
 
 __all__ = [
     "ADAPTER_VERSIONS",
