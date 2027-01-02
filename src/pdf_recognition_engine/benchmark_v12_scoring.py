@@ -592,7 +592,7 @@ def _finalize_groups(
             "structure_error_rate": None,
             "formulas_expected": formula_expected,
             "formulas_without_latex": formula["formulas_without_latex"],
-            "formulas_missing": formula["formulas_missing"],
+            "formulas_missing": None,
             "unavailable_reason": (
                 unavailable_reason
                 or "Ground truth formula LaTeX reference is unavailable"

@@ -259,11 +259,13 @@ def arbitrate_page_results(
             block for block in candidate_blocks
             if block.get("type") == "table" and _valid_table(block)
         ]:
+            primary_tables = [block for block in primary_blocks if block.get("type") == "table"]
             overlapping = [
-                block for block in primary_blocks
-                if block.get("type") == "table"
-                and _iou(block.get("bbox"), candidate.get("bbox")) >= 0.25
+                block for block in primary_tables
+                if _iou(block.get("bbox"), candidate.get("bbox")) >= 0.25
             ]
+            if not overlapping and len(primary_tables) == 1:
+                overlapping = primary_tables
             if any(_valid_table(block) for block in overlapping):
                 continue
             if overlapping:
@@ -277,11 +279,15 @@ def arbitrate_page_results(
             block for block in candidate_blocks
             if block.get("type") == "formula" and _valid_formula(block)
         ]:
-            overlapping = [
-                block for block in primary_blocks
-                if block.get("type") == "formula"
-                and _iou(block.get("bbox"), candidate.get("bbox")) >= 0.25
+            primary_formulas = [
+                block for block in primary_blocks if block.get("type") == "formula"
             ]
+            overlapping = [
+                block for block in primary_formulas
+                if _iou(block.get("bbox"), candidate.get("bbox")) >= 0.25
+            ]
+            if not overlapping and len(primary_formulas) == 1:
+                overlapping = primary_formulas
             if any(_valid_formula(block) for block in overlapping):
                 continue
             if overlapping:

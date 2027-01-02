@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-ROUTING_RULES_VERSION = "1.4.0"
+ROUTING_RULES_VERSION = "1.5.0"
 
 # Engine attempts are provider-level calls per page.  Transport retries inside
 # one provider call are counted separately by ``retry_policy``.

@@ -2,6 +2,9 @@
 
 Date: 2027-01-02
 
+Benchmark version: 1.2.1  
+Routing rules version: 1.5.0
+
 ## Scope
 
 This report covers the targeted remediation stacked on V1.2 PR #3:
@@ -56,6 +59,7 @@ Therefore:
 
 - The corrected metric code is covered by deterministic unit tests.
 - The existing real-provider scores must not be copied forward as V1.2.1 scores.
+- Equal formula scores of zero are reported as a tie, not as a best-engine ranking.
 - No claim is made that smart routing now exceeds MinerU-only.
 - Provider API cost remains unknown until reconciled with billing/usage records.
 - Ground Truth gaps remain unchanged.

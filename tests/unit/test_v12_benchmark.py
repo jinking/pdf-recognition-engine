@@ -733,3 +733,37 @@ def test_table_matching_is_one_to_one() -> None:
     assert scored["scored_tables"] == 2
     assert scored["cells_expected"] == 2
     assert scored["cells_recognized"] == 1
+
+
+
+def test_equal_formula_scores_do_not_name_a_best_engine() -> None:
+    from pdf_recognition_engine.benchmark_v12 import _best_mode
+
+    summaries = {
+        mode: {"metrics": {"formula": {"exact_match_rate": 0.0}}}
+        for mode in ("native_only", "paddle_only", "mineru_only")
+    }
+    result = _best_mode(summaries, "formula", "exact_match_rate")
+
+    assert result["comparison_status"] == "tied"
+    assert result["best_mode"] is None
+    assert result["best_modes"] == ["mineru_only", "native_only", "paddle_only"]
+    assert result["best_value"] == 0.0
+
+
+def test_routing_comparison_marks_equal_formula_scores_as_tied() -> None:
+    from pdf_recognition_engine.benchmark_v12 import MODES, build_routing_analysis
+
+    summaries = {
+        mode: {"metrics": {"formula": {"exact_match_rate": 0.0}}}
+        for mode in MODES
+    }
+    result = build_routing_analysis([], summaries, MODES)
+    formula = result["smart_routing_vs_best_single_engine"]["formula"]
+
+    assert formula["comparison_status"] == "tied"
+    assert formula["best_single_engine_mode"] is None
+    assert formula["best_single_engine_modes"] == [
+        "mineru_only", "native_only", "paddle_only"
+    ]
+    assert formula["improved_over_best_single_engine"] is False

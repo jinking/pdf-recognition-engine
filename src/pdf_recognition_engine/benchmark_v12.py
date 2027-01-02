@@ -28,7 +28,7 @@ from .engine import run_document
 from .routing import ROUTING_RULES_VERSION
 from .utils import atomic_write
 
-BENCHMARK_VERSION = "1.2.0"
+BENCHMARK_VERSION = "1.2.1"
 MODES = ("native_only", "paddle_only", "mineru_only", "smart_routing")
 MODE_ROUTES: dict[str, str | None] = {
     "native_only": "native_pdf",
@@ -39,10 +39,10 @@ MODE_ROUTES: dict[str, str | None] = {
 NATIVE_PROVIDER_NAMES = {"pymupdf", "pdfplumber"}
 METRIC_METHODS = {
     "text": "normalized (NFC, whitespace-collapsed) Levenshtein CER; WER on whitespace tokens; text completeness from matched reference characters",
-    "numeric": "date/amount/identifier regex tokens extracted from reference text blocks and matched against predicted text tokens",
-    "table": "reference HTML table grids (rowspan/colspan expanded) compared with predicted table grids; row/column counts, cell text, cell position, structural completeness",
-    "formula": "reference LaTeX compared with predicted formula LaTeX on bbox-matched formula blocks; normalized whitespace and $ delimiters",
-    "reading_order": "bbox-matched blocks: adjacent reference pairs preserved (standard) and all-pairs concordance (pairwise)",
+    "numeric": "date/amount/identifier regex token precision, recall and F1; legacy accuracy key is recall",
+    "table": "one-to-one matched reference HTML table grids compared with predicted table grids; row/column counts, cell text, cell position, structural completeness",
+    "formula": "reference LaTeX compared with bbox-matched predicted formulas; unmatched references count as missing structure errors",
+    "reading_order": "all annotated reference blocks form the pairwise denominator; block-match coverage is reported separately",
     "coordinate": "type-agnostic greedy one-to-one bbox IoU >= 0.5 matching; out-of-bounds measured against page bounds",
     "performance": "wall clock seconds per document/page, provider (non-native) attempt calls, API cost when reported by providers, escalation count, cache hits",
 }
@@ -495,7 +495,11 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
         "status": "measured" if latex_expected else "not_available",
         "samples_measured": len(formula_entries),
         "formulas_with_latex": latex_expected if latex_expected else None,
-        "formulas_missing": sum(int(entry.get("formulas_missing") or 0) for entry in formula_entries),
+        "formulas_missing": (
+            sum(int(entry.get("formulas_missing") or 0) for entry in formula_entries)
+            if latex_expected
+            else None
+        ),
         "exact_match_rate": (
             sum(int(entry.get("formulas_exact") or 0) for entry in formula_entries) / latex_expected
             if latex_expected
@@ -634,20 +638,30 @@ def _best_mode(
         value = summary.get("metrics", {}).get(capability, {}).get(metric)
         values[mode] = value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     candidates = {mode: value for mode, value in values.items() if value is not None}
-    best_mode = None
-    if candidates:
-        best_mode = (
-            min(candidates, key=lambda mode: candidates[mode])
-            if lower_is_better
-            else max(candidates, key=lambda mode: candidates[mode])
+    best_value: float | None = None
+    best_modes: list[str] = []
+    comparison_status = "not_available"
+    if len(candidates) == 1:
+        comparison_status = "insufficient_comparison"
+        best_modes = list(candidates)
+        best_value = next(iter(candidates.values()))
+    elif len(candidates) > 1:
+        best_value = (
+            min(candidates.values()) if lower_is_better else max(candidates.values())
         )
+        best_modes = sorted(
+            mode for mode, value in candidates.items() if value == best_value
+        )
+        comparison_status = "tied" if len(best_modes) > 1 else "compared"
     return {
         "capability": capability,
         "metric": metric,
         "preference": "lower_is_better" if lower_is_better else "higher_is_better",
         "values": values,
-        "best_mode": best_mode,
-        "best_value": candidates.get(best_mode) if best_mode else None,
+        "comparison_status": comparison_status,
+        "best_modes": best_modes,
+        "best_mode": best_modes[0] if comparison_status == "compared" else None,
+        "best_value": best_value,
     }
 
 
@@ -672,6 +686,7 @@ def build_provider_comparison(
         "notes": [
             "Values are pooled only over samples with applicable ground truth in each mode.",
             "null means the metric could not be computed from the available annotations and is never replaced by provider confidence.",
+            "A unique best engine is not named when multiple engines tie; identical scores do not establish a capability ranking.",
         ],
     }
 
@@ -697,21 +712,41 @@ def build_routing_analysis(
         ("coordinate", "bbox_f1", False),
     ):
         smart_value = smart_metrics.get(capability, {}).get(metric)
-        best_mode = None
-        best_value = None
+        single_values: dict[str, float] = {}
         for mode in single_modes:
             value = mode_summaries.get(mode, {}).get("metrics", {}).get(capability, {}).get(metric)
-            if not isinstance(value, (int, float)) or isinstance(value, bool):
-                continue
-            if best_value is None or (value < best_value if lower else value > best_value):
-                best_value = value
-                best_mode = mode
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                single_values[mode] = float(value)
+
+        best_modes: list[str] = []
+        best_value: float | None = None
+        comparison_status = "not_available"
+        if len(single_values) == 1:
+            comparison_status = "insufficient_comparison"
+            best_modes = list(single_values)
+            best_value = next(iter(single_values.values()))
+        elif len(single_values) > 1:
+            best_value = (
+                min(single_values.values()) if lower else max(single_values.values())
+            )
+            best_modes = sorted(
+                mode for mode, value in single_values.items() if value == best_value
+            )
+            comparison_status = "tied" if len(best_modes) > 1 else "compared"
+
+        best_mode = best_modes[0] if comparison_status == "compared" else None
         delta = None
-        if isinstance(smart_value, (int, float)) and isinstance(best_value, (int, float)):
-            delta = (smart_value - best_value) * (-1 if lower else 1)
+        if (
+            comparison_status in {"compared", "tied"}
+            and isinstance(smart_value, (int, float))
+            and best_value is not None
+        ):
+            delta = (float(smart_value) - best_value) * (-1 if lower else 1)
         improvements[capability] = {
             "metric": metric,
+            "comparison_status": comparison_status,
             "smart_routing_value": smart_value,
+            "best_single_engine_modes": best_modes,
             "best_single_engine_mode": best_mode,
             "best_single_engine_value": best_value,
             "smart_routing_advantage": delta,
@@ -719,6 +754,7 @@ def build_routing_analysis(
                 bool(delta > 0) if delta is not None else None
             ),
         }
+
 
     smart_perf = smart_metrics.get("performance", {})
     single_perf = {
@@ -883,7 +919,7 @@ def _format_value(value: Any) -> str:
 
 def render_report_markdown(report: Mapping[str, Any]) -> str:
     lines: list[str] = []
-    lines.append("# PDF Recognition Engine V1.2 Benchmark Report")
+    lines.append("# PDF Recognition Engine V1.2.1 Benchmark Report")
     lines.append("")
     lines.append(f"- Benchmark version: `{report['benchmark_version']}`")
     lines.append(f"- Generated: `{report['generated_at']}`")
@@ -896,13 +932,17 @@ def render_report_markdown(report: Mapping[str, Any]) -> str:
         ("Text CER", "text", "cer"),
         ("Text completeness", "text", "text_completeness"),
         ("WER", "text", "wer"),
-        ("Numeric field accuracy", "numeric", "numeric_field_accuracy"),
+        ("Numeric field precision", "numeric", "numeric_field_precision"),
+        ("Numeric field recall", "numeric", "numeric_field_recall"),
+        ("Numeric field F1", "numeric", "numeric_field_f1"),
         ("Table row accuracy", "table", "row_count_accuracy"),
         ("Table cell accuracy", "table", "cell_recognition_accuracy"),
         ("Table cell position", "table", "cell_position_match_rate"),
         ("Formula exact match", "formula", "exact_match_rate"),
+        ("Formula missing", "formula", "formulas_missing"),
         ("Formula structure error", "formula", "structure_error_rate"),
         ("Reading order pairwise", "reading_order", "pairwise_order_accuracy"),
+        ("Reading order block coverage", "reading_order", "block_match_coverage"),
         ("Reading order standard", "reading_order", "standard_reading_order_match_rate"),
         ("BBox F1", "coordinate", "bbox_f1"),
         ("BBox mean IoU", "coordinate", "bbox_mean_iou"),
