@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass
-import math
 from typing import Any
 
 from ..models import normalize_page_relations

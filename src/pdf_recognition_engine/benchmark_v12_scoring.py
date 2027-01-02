@@ -8,7 +8,6 @@ from typing import Any
 from .benchmark_gt import GroundTruthPage, SampleGroundTruth
 from .benchmark_metrics import (
     BBOX_IOU_THRESHOLD,
-    bbox_iou,
     compare_tables,
     greedy_iou_matches,
     normalize_latex,
