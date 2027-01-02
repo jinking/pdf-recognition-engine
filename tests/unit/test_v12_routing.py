@@ -24,7 +24,7 @@ from pdf_recognition_engine.routing import (
     next_escalation_candidate,
     plan_route,
 )
-from pdf_recognition_engine.routing.planner import build_route_plan
+from pdf_recognition_engine.routing.planner import RoutePlan, build_route_plan
 from pdf_recognition_engine.validation import validate_document
 
 ROOT = Path(__file__).resolve().parents[2]
