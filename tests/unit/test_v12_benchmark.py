@@ -7,7 +7,11 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from pdf_recognition_engine.benchmark_gt import load_sample_ground_truth
+from pdf_recognition_engine.benchmark_gt import (
+    GroundTruthBlock,
+    GroundTruthPage,
+    load_sample_ground_truth,
+)
 from pdf_recognition_engine.benchmark_metrics import (
     bbox_iou,
     compare_tables,
@@ -24,9 +28,14 @@ from pdf_recognition_engine.benchmark_v12 import (
     render_report_markdown,
     run_benchmark,
 )
-from pdf_recognition_engine.benchmark_v12_scoring import score_sample
+from pdf_recognition_engine.benchmark_v12_scoring import (
+    _score_formulas,
+    _score_reading_order,
+    _score_tables,
+    score_sample,
+)
 from pdf_recognition_engine.config import Settings
-from pdf_recognition_engine.providers.base import ProviderResult
+from pdf_recognition_engine.providers.base import ProviderCapabilities, ProviderResult
 
 
 def _write_gt(root: Path, status: str, pages: list[dict], *, coverage: str = "synthetic") -> Path:
@@ -64,7 +73,17 @@ class FakePaddle:
         self.calls = 0
 
     def capabilities(self):
-        raise NotImplementedError
+        return ProviderCapabilities(
+            provider_name=self.provider_name,
+            input_formats=("pdf", "png"),
+            task_types=("text_ocr", "document_structure"),
+            supports_tables=True,
+            supports_formulas=True,
+            returns_coordinates=True,
+            returns_confidence=True,
+            supports_reading_order=True,
+            returns_regions=True,
+        )
 
     def parse_page(self, page, task_type):
         self.calls += 1
@@ -96,7 +115,17 @@ class FakeMinerU:
         self.calls = 0
 
     def capabilities(self):
-        raise NotImplementedError
+        return ProviderCapabilities(
+            provider_name=self.provider_name,
+            input_formats=("pdf", "png"),
+            task_types=("document_structure",),
+            supports_tables=True,
+            supports_formulas=True,
+            returns_coordinates=True,
+            returns_confidence=False,
+            supports_reading_order=True,
+            returns_regions=True,
+        )
 
     def parse_page(self, page, task_type):
         self.calls += 1
@@ -154,6 +183,9 @@ def test_numeric_metric_extracts_dates_amounts_and_identifiers() -> None:
     assert metrics["identifier_accuracy"] == 0.5
     assert metrics["gt_tokens"] == 4
     assert metrics["numeric_field_accuracy"] == 0.5
+    assert metrics["numeric_field_recall"] == 0.5
+    assert metrics["numeric_field_precision"] == 2 / 3
+    assert abs(metrics["numeric_field_f1"] - 4 / 7) < 1e-12
 
     empty = numeric_metrics("no numbers here", "still none")
     assert empty["numeric_field_accuracy"] is None
@@ -410,6 +442,9 @@ def test_score_sample_computes_all_metric_groups_from_ground_truth(tmp_path: Pat
     assert metrics["text"]["cer"] == 0.0
     assert metrics["text"]["text_completeness"] == 1.0
     assert metrics["numeric"]["numeric_field_accuracy"] == 1.0
+    assert metrics["numeric"]["numeric_field_recall"] == 1.0
+    assert metrics["numeric"]["numeric_field_precision"] == 1.0
+    assert metrics["numeric"]["numeric_field_f1"] == 1.0
     assert metrics["table"]["cell_recognition_accuracy"] == 1.0
     assert metrics["table"]["structure_complete_rate"] == 1.0
     assert metrics["formula"]["exact_match_rate"] == 1.0
@@ -522,7 +557,7 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
         for mode in MODES:
             assert (result_dir / "sample-results" / sample_id / f"{mode}.json").is_file()
 
-    assert report["benchmark_version"] == "1.2.0"
+    assert report["benchmark_version"] == "1.2.1"
     assert report["modes"] == list(MODES)
     assert report["sample_count"] == 2
     for mode in MODES:
@@ -549,7 +584,9 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
 
     comparison = json.loads((result_dir / "provider-comparison.json").read_text(encoding="utf-8"))
     assert comparison["modes_compared"] == ["native_only", "paddle_only", "mineru_only"]
-    assert comparison["comparisons"]["text"]["best_mode"] in {"native_only", "paddle_only"}
+    assert comparison["comparisons"]["text"]["comparison_status"] == "tied"
+    assert comparison["comparisons"]["text"]["best_mode"] is None
+    assert comparison["comparisons"]["text"]["best_modes"] == ["native_only", "paddle_only"]
     assert comparison["comparisons"]["text"]["values"]["mineru_only"] > 0.5
 
     routing = json.loads((result_dir / "routing-analysis.json").read_text(encoding="utf-8"))
@@ -566,7 +603,7 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
 
     markdown = (result_dir / "report.md").read_text(encoding="utf-8")
     assert markdown == render_report_markdown(report)
-    assert "PDF Recognition Engine V1.2 Benchmark Report" in markdown
+    assert "PDF Recognition Engine V1.2.1 Benchmark Report" in markdown
     assert "Best text engine" in markdown
     assert "Ground truth limitations" in markdown
     json.loads((result_dir / "report.json").read_text(encoding="utf-8"))
@@ -605,7 +642,7 @@ def test_v12_cli_runs_selected_modes_and_rejects_unknown_modes(tmp_path: Path, c
     )
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["benchmark_version"] == "1.2.0"
+    assert payload["benchmark_version"] == "1.2.1"
     assert payload["modes"] == ["native_only"]
     assert payload["sample_count"] == 1
     assert (result_dir / "report.md").is_file()
@@ -616,3 +653,119 @@ def test_v12_cli_runs_selected_modes_and_rejects_unknown_modes(tmp_path: Path, c
     )
     assert bad_code == 1
     assert json.loads(capsys.readouterr().out)["status"] == "failed"
+
+
+
+def test_formula_missing_is_counted_as_structure_error() -> None:
+    reference = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        formulas=[
+            GroundTruthBlock(
+                block_type="equation",
+                bbox_pt=[10, 10, 100, 40],
+                latex="x^2 + 1",
+            )
+        ],
+    )
+    scored = _score_formulas({"blocks": []}, reference)
+    assert scored["formulas_expected"] == 1
+    assert scored["formulas_missing"] == 1
+    assert scored["formulas_matched"] == 0
+    assert scored["formulas_structure_error"] == 1
+
+
+def test_reading_order_accuracy_penalizes_unmatched_reference_blocks() -> None:
+    reference = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        text_blocks=[
+            GroundTruthBlock("text", "A", [0, 0, 20, 10], 1),
+            GroundTruthBlock("text", "B", [0, 20, 20, 30], 2),
+            GroundTruthBlock("text", "C", [0, 40, 20, 50], 3),
+        ],
+    )
+    predicted = {
+        "blocks": [
+            {"type": "paragraph", "text": "A", "bbox": [0, 0, 20, 10], "reading_order": 1},
+            {"type": "paragraph", "text": "B", "bbox": [0, 20, 20, 30], "reading_order": 2},
+        ]
+    }
+    scored = _score_reading_order(predicted, reference)
+    assert scored["blocks_expected"] == 3
+    assert scored["blocks_matched"] == 2
+    assert scored["block_match_coverage"] == 2 / 3
+    assert scored["pairs_expected"] == 3
+    assert scored["pairs_concordant"] == 1
+
+
+def test_table_matching_is_one_to_one() -> None:
+    table_html = "<table><tr><td>A</td></tr></table>"
+    reference = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        tables=[
+            GroundTruthBlock("table", bbox_pt=[0, 0, 100, 50], html=table_html),
+            GroundTruthBlock("table", bbox_pt=[0, 0, 100, 50], html=table_html),
+        ],
+    )
+    predicted = {
+        "blocks": [
+            {
+                "type": "table",
+                "bbox": [0, 0, 100, 50],
+                "table": {
+                    "row_count": 1,
+                    "column_count": 1,
+                    "cells": [
+                        {
+                            "row_index": 0,
+                            "column_index": 0,
+                            "row_span": 1,
+                            "column_span": 1,
+                            "text": "A",
+                        }
+                    ],
+                },
+            }
+        ]
+    }
+    scored = _score_tables(predicted, reference)
+    assert scored["tables_expected"] == 2
+    assert scored["scored_tables"] == 2
+    assert scored["cells_expected"] == 2
+    assert scored["cells_recognized"] == 1
+
+
+
+def test_equal_formula_scores_do_not_name_a_best_engine() -> None:
+    from pdf_recognition_engine.benchmark_v12 import _best_mode
+
+    summaries = {
+        mode: {"metrics": {"formula": {"exact_match_rate": 0.0}}}
+        for mode in ("native_only", "paddle_only", "mineru_only")
+    }
+    result = _best_mode(summaries, "formula", "exact_match_rate")
+
+    assert result["comparison_status"] == "tied"
+    assert result["best_mode"] is None
+    assert result["best_modes"] == ["mineru_only", "native_only", "paddle_only"]
+    assert result["best_value"] == 0.0
+
+
+def test_routing_comparison_marks_equal_formula_scores_as_tied() -> None:
+    from pdf_recognition_engine.benchmark_v12 import MODES, build_routing_analysis
+
+    summaries = {
+        mode: {"metrics": {"formula": {"exact_match_rate": 0.0}}}
+        for mode in MODES
+    }
+    result = build_routing_analysis([], summaries, MODES)
+    formula = result["smart_routing_vs_best_single_engine"]["formula"]
+
+    assert formula["comparison_status"] == "tied"
+    assert formula["best_single_engine_mode"] is None
+    assert formula["best_single_engine_modes"] == [
+        "mineru_only", "native_only", "paddle_only"
+    ]
+    assert formula["improved_over_best_single_engine"] is False

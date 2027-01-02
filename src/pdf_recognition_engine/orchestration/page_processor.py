@@ -15,6 +15,7 @@ from ..native_pdf import extract_native_page
 from ..output import timestamp
 from ..providers.base import DocumentProvider, PageInput, ProviderError, ProviderResult
 from ..quality import evaluate_page_quality
+from ..quality.policy import required_capabilities_for_report
 from ..routing import (
     FAILURE_INVALID_RESULT,
     FAILURE_QUALITY,
@@ -30,6 +31,7 @@ from ..routing import (
     result_failure_type,
 )
 from ..utils import stable_hash
+from .arbitration import arbitrate_page_results
 
 logger = logging.getLogger("pdf_recognition_engine")
 
@@ -79,14 +81,8 @@ def process_page(
             collected_assets,
             page_render_asset_id,
         )
-        candidate = next_escalation_candidate(plan, trace["attempted_routes"], providers)
-        report = _evaluate_record(
-            record,
-            features,
-            base_asset_list + collected_assets,
-            plan,
-            trace,
-            fallback_available=candidate is not None,
+        report, candidate = _evaluate_with_capability_routing(
+            record, features, base_asset_list + collected_assets, plan, trace, providers
         )
         if report.recommended_action == "escalate" and candidate:
             failure_type = (
@@ -160,14 +156,8 @@ def process_page(
                     collected_assets,
                     page_render_asset_id,
                 )
-                candidate = next_escalation_candidate(plan, trace["attempted_routes"], providers)
-                report = _evaluate_record(
-                    record,
-                    features,
-                    base_asset_list + collected_assets,
-                    plan,
-                    trace,
-                    fallback_available=candidate is not None,
+                report, candidate = _evaluate_with_capability_routing(
+                    record, features, base_asset_list + collected_assets, plan, trace, providers
                 )
                 success_attempt = attempts[-1]
                 success_attempt["quality_action"] = report.recommended_action
@@ -175,6 +165,33 @@ def process_page(
                 if report.overall_status in {"fail", "warning"}:
                     success_attempt["failure_type"] = FAILURE_QUALITY
                     count_failure(trace, FAILURE_QUALITY)
+
+                if best_success is not None:
+                    primary_record, primary_report = best_success
+                    arbitration = arbitrate_page_results(
+                        primary_record, record, primary_report, report
+                    )
+                    trace["decision_reasons"].append(arbitration.reason)
+                    if arbitration.adopted:
+                        final_record = arbitration.record
+                    else:
+                        final_record = primary_record
+                        final_record["warnings"] = list(dict.fromkeys([
+                            *(final_record.get("warnings") or []),
+                            arbitration.reason,
+                        ]))
+                    final_record["processing_attempts"] = attempts
+                    final_record["assets"] = collected_assets
+                    final_report = _evaluate_record(
+                        final_record,
+                        features,
+                        base_asset_list + collected_assets,
+                        plan,
+                        trace,
+                        fallback_available=False,
+                    )
+                    return _attach_quality(final_record, final_report, trace)
+
                 best_success = (record, report)
                 if report.recommended_action == "escalate" and candidate:
                     record_escalation(
@@ -319,6 +336,35 @@ def _build_draft_record(
     return record
 
 
+def _evaluate_with_capability_routing(
+    record: dict[str, Any],
+    features: dict[str, Any],
+    assets: list[dict[str, Any]],
+    plan: RoutePlan,
+    trace: dict[str, Any],
+    providers: Mapping[str, DocumentProvider],
+) -> tuple[Any, str | None]:
+    """Evaluate first, then select only a fallback with matching capabilities."""
+    preliminary = _evaluate_record(
+        record, features, assets, plan, trace, fallback_available=False
+    )
+    required = required_capabilities_for_report(preliminary)
+    candidate = (
+        next_escalation_candidate(
+            plan,
+            trace["attempted_routes"],
+            providers,
+            required_capabilities=required,
+        )
+        if required
+        else None
+    )
+    report = _evaluate_record(
+        record, features, assets, plan, trace, fallback_available=candidate is not None
+    )
+    return report, candidate
+
+
 def _evaluate_record(
     record: dict[str, Any],
     features: dict[str, Any],
@@ -345,7 +391,10 @@ def _attach_quality(record: dict[str, Any], report: Any, trace: dict[str, Any]) 
     trace["final_overall_status"] = report.overall_status
     trace["final_hard_failures"] = list(report.hard_failures)
     trace["final_warnings"] = list(report.warnings)
-    trace["decision_reasons"] = list(report.decision_reasons)
+    trace["decision_reasons"] = list(dict.fromkeys([
+        *(trace.get("decision_reasons") or []),
+        *report.decision_reasons,
+    ]))
     record["routing_trace"] = trace
     return record
 

@@ -18,6 +18,8 @@ class ProviderCapabilities:
     returns_confidence: bool
     model_version: str | None = None
     api_version: str | None = None
+    supports_reading_order: bool = False
+    returns_regions: bool = False
 
 
 @dataclass(frozen=True)

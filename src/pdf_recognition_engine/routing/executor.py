@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from typing import Any
 
+from .capabilities import provider_supports_capabilities
 from .planner import RoutePlan
 from .policies import PROVIDER_TASK_TYPES, ROUTING_RULES_VERSION
 
@@ -54,15 +55,19 @@ def next_escalation_candidate(
     plan: RoutePlan,
     attempted_routes: Collection[str],
     providers: Mapping[str, Any],
+    *,
+    required_capabilities: Collection[str] | None = None,
 ) -> str | None:
-    """Return the next configured, not-yet-attempted fallback within budget."""
-
+    """Return the next configured fallback that can resolve the current issue."""
     if len(attempted_routes) >= plan.max_attempts:
         return None
+    required = frozenset(required_capabilities or ())
     for candidate in plan.fallbacks:
-        if candidate in attempted_routes:
+        if candidate in attempted_routes or candidate not in providers:
             continue
-        if candidate not in providers:
+        if required and not provider_supports_capabilities(
+            candidate, providers[candidate], required
+        ):
             continue
         return candidate
     return None

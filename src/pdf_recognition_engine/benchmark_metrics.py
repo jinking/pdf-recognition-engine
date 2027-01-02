@@ -116,8 +116,7 @@ def _normalize_numeric_token(token: str) -> str:
 
 
 def numeric_metrics(reference_text: str, hypothesis_text: str) -> dict[str, Any]:
-    """Date/amount/identifier token accuracy derived from ground-truth text."""
-
+    """Measure date/amount/identifier token precision, recall and F1."""
     reference = normalize_text(reference_text)
     hypothesis = normalize_text(hypothesis_text)
     counts: dict[str, dict[str, int]] = {}
@@ -125,8 +124,8 @@ def numeric_metrics(reference_text: str, hypothesis_text: str) -> dict[str, Any]
         ("date", DATE_PATTERN),
         ("amount", AMOUNT_PATTERN),
     ):
-        gt_tokens = [ _normalize_numeric_token(t) for t in _extract_tokens(reference, pattern) ]
-        hyp_tokens = [ _normalize_numeric_token(t) for t in _extract_tokens(hypothesis, pattern) ]
+        gt_tokens = [_normalize_numeric_token(t) for t in _extract_tokens(reference, pattern)]
+        hyp_tokens = [_normalize_numeric_token(t) for t in _extract_tokens(hypothesis, pattern)]
         counts[category] = _token_counts(gt_tokens, hyp_tokens)
     masked_reference = AMOUNT_PATTERN.sub(" ", DATE_PATTERN.sub(" ", reference))
     masked_hypothesis = AMOUNT_PATTERN.sub(" ", DATE_PATTERN.sub(" ", hypothesis))
@@ -135,18 +134,33 @@ def numeric_metrics(reference_text: str, hypothesis_text: str) -> dict[str, Any]
     counts["identifier"] = _token_counts(gt_ids, hyp_ids)
 
     total_gt = sum(item["gt_tokens"] for item in counts.values())
-    total_matched = sum(item["matched_gt"] for item in counts.values())
+    total_pred = sum(item["pred_tokens"] for item in counts.values())
+    matched_gt = sum(item["matched_gt"] for item in counts.values())
+    matched_pred = sum(item["matched_pred"] for item in counts.values())
+    recall = matched_gt / total_gt if total_gt else None
+    precision = matched_pred / total_pred if total_pred else None
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if precision is not None and recall is not None and precision + recall
+        else (0.0 if recall == 0.0 else None)
+    )
     result: dict[str, Any] = {
         "counts": counts,
         "gt_tokens": total_gt,
-        "matched_gt": total_matched,
-        "numeric_field_accuracy": total_matched / total_gt if total_gt else None,
-        "method": "token match on date/amount/identifier regex extractions from normalized ground-truth text",
+        "pred_tokens": total_pred,
+        "matched_gt": matched_gt,
+        "matched_pred": matched_pred,
+        "numeric_field_recall": recall,
+        "numeric_field_precision": precision,
+        "numeric_field_f1": f1,
+        # Backward-compatible alias. New reports should use *_recall.
+        "numeric_field_accuracy": recall,
+        "method": "token-level precision/recall/F1 over date, amount and identifier regex extractions",
     }
     for category, item in counts.items():
-        result[f"{category}_accuracy"] = (
-            item["matched_gt"] / item["gt_tokens"] if item["gt_tokens"] else None
-        )
+        category_recall = item["matched_gt"] / item["gt_tokens"] if item["gt_tokens"] else None
+        result[f"{category}_recall"] = category_recall
+        result[f"{category}_accuracy"] = category_recall
         result[f"{category}_precision"] = (
             item["matched_pred"] / item["pred_tokens"] if item["pred_tokens"] else None
         )

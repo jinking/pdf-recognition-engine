@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-ROUTING_RULES_VERSION = "1.4.0"
+ROUTING_RULES_VERSION = "1.5.0"
 
 # Engine attempts are provider-level calls per page.  Transport retries inside
 # one provider call are counted separately by ``retry_policy``.
@@ -167,10 +167,17 @@ def escalation_candidates(route: str, features: dict[str, Any] | None = None) ->
         if name != route
     ]
     if route == "mineru_vlm":
-        # Complex/regular table pages prefer Paddle's structure task first;
-        # plain multi-column pages are usually better served by text OCR.
+        # Keep PP-Structure available when preflight indicates a structured task.
         tables = feature_map.get("table_candidate_count") or 0
-        if not tables:
+        formulas = max(
+            int(feature_map.get("formula_candidate_count") or 0),
+            int(feature_map.get("formula_visual_candidate_count") or 0),
+        )
+        reading_order = bool(
+            feature_map.get("reading_order_risk")
+            or feature_map.get("column_count_candidate")
+        )
+        if not tables and formulas < 3 and not reading_order:
             candidates = [name for name in candidates if name != "paddle_structure"]
         elif not candidates:
             candidates = ["paddle_structure"]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..quality.policy import ESCALATION_FAILURE_CODES, ESCALATION_WARNING_CODES
@@ -125,4 +125,7 @@ def plan_route(
     """Plan a page route from preflight features and the page source type."""
 
     decision = route_page(features, source_type)
-    return decision, build_route_plan(decision, features)
+    plan = build_route_plan(decision, features)
+    decision = replace(decision, candidates=(decision.route, *plan.fallbacks))
+    plan = replace(plan, decision=decision)
+    return decision, plan

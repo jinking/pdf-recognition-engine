@@ -52,6 +52,8 @@ class MinerUProvider:
             supports_formulas=True,
             returns_coordinates=True,
             returns_confidence=False,
+            supports_reading_order=True,
+            returns_regions=True,
             model_version=self.settings.mineru_mode,
             api_version=self.api_version,
         )

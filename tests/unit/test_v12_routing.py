@@ -11,7 +11,11 @@ from jsonschema import Draft202012Validator
 
 from pdf_recognition_engine.config import Settings
 from pdf_recognition_engine.engine import run_document
-from pdf_recognition_engine.providers.base import ProviderError, ProviderResult
+from pdf_recognition_engine.providers.base import (
+    ProviderCapabilities,
+    ProviderError,
+    ProviderResult,
+)
 from pdf_recognition_engine.routing import (
     FAILURE_INVALID_RESULT,
     FAILURE_QUALITY,
@@ -20,7 +24,7 @@ from pdf_recognition_engine.routing import (
     next_escalation_candidate,
     plan_route,
 )
-from pdf_recognition_engine.routing.planner import build_route_plan
+from pdf_recognition_engine.routing.planner import RoutePlan, build_route_plan
 from pdf_recognition_engine.validation import validate_document
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -101,7 +105,17 @@ class RecordingProvider:
         self.calls = 0
 
     def capabilities(self):
-        raise NotImplementedError
+        return ProviderCapabilities(
+            provider_name=self.provider_name,
+            input_formats=("png",),
+            task_types=("text_ocr", "document_structure"),
+            supports_tables=True,
+            supports_formulas=True,
+            returns_coordinates=True,
+            returns_confidence=False,
+            supports_reading_order=True,
+            returns_regions=True,
+        )
 
     def parse_page(self, page, task_type):
         self.calls += 1
@@ -142,6 +156,7 @@ def test_route_plan_declares_required_fields_and_validates_against_schema() -> N
     assert "table_candidate_not_recovered" in plan.escalation_conditions
     assert "multi_column_reading_order_risk" in plan.escalation_conditions
     assert plan.reason == decision.reason
+    assert decision.candidates == (decision.route, *plan.fallbacks)
 
     schema = json.loads(V12_SCHEMA.read_text(encoding="utf-8"))
     wrapper = {
@@ -295,7 +310,7 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
         source,
         tmp_path / "out",
         settings=settings(tmp_path),
-        providers={"mineru_vlm": mineru, "paddle_text_ocr": paddle},
+        providers={"mineru_vlm": mineru, "paddle_structure": paddle},
     )
 
     page = document["pages"][0]
@@ -305,7 +320,8 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
         "mineru",
         "paddleocr",
     ]
-    assert page["route"] == "paddle_text_ocr"
+    assert page["route"] == "mineru_vlm"
+    assert all(block.get("provider") == "mineru" for block in page["blocks"])
     assert page["processing_attempts"][0]["failure_type"] == FAILURE_QUALITY
     assert page["processing_attempts"][0]["quality_action"] == "escalate"
     trace = page["routing_trace"]
@@ -314,9 +330,10 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
     escalation = trace["escalations"][0]
     assert escalation["failure_type"] == FAILURE_QUALITY
     assert escalation["from"] == "mineru_vlm"
-    assert escalation["to"] == "paddle_text_ocr"
+    assert escalation["to"] == "paddle_structure"
     assert any("formula" in reason for reason in escalation["decision_reasons"])
     assert len(page["processing_attempts"]) == page["route_plan"]["max_attempts"]
+    assert any("arbitration_retained_primary" in reason for reason in trace["decision_reasons"])
     # No provider is called again in a cycle.
     assert mineru.calls == 1
     assert paddle.calls == 1
@@ -376,7 +393,16 @@ def test_native_quality_failure_escalates_without_overwriting_native_text(
         provider_name = "mineru"
 
         def capabilities(self):
-            raise NotImplementedError
+            return ProviderCapabilities(
+                provider_name=self.provider_name,
+                input_formats=("pdf", "png"),
+                task_types=("document_structure",),
+                supports_tables=True,
+                supports_formulas=True,
+                returns_coordinates=True,
+                returns_confidence=False,
+                supports_reading_order=True,
+            )
 
         def parse_page(self, page, task_type):
             return ProviderResult(
@@ -468,3 +494,32 @@ def test_paddle_queue_full_http_400_is_retryable_transport_failure() -> None:
         _decode_response(rejected, "paddleocr")
     assert rejected_info.value.code == "http_400"
     assert rejected_info.value.retryable is False
+
+
+
+def test_quality_fallback_requires_matching_provider_capabilities() -> None:
+    plan = RoutePlan(
+        primary="mineru_vlm",
+        fallbacks=("paddle_text_ocr", "paddle_structure"),
+        task_type="document_structure",
+        max_attempts=2,
+        retry_policy={},
+        escalation_conditions=(),
+        budget_policy={},
+        reason="capability filter unit test",
+    )
+    text_only = RecordingProvider("paddleocr", "paddleocr")
+    structure = RecordingProvider("paddleocr", "paddleocr")
+
+    assert next_escalation_candidate(
+        plan,
+        ["mineru_vlm"],
+        {"paddle_text_ocr": text_only},
+        required_capabilities={"formulas"},
+    ) is None
+    assert next_escalation_candidate(
+        plan,
+        ["mineru_vlm"],
+        {"paddle_text_ocr": text_only, "paddle_structure": structure},
+        required_capabilities={"formulas"},
+    ) == "paddle_structure"
