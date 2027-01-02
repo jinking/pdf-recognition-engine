@@ -35,7 +35,7 @@ from pdf_recognition_engine.benchmark_v12_scoring import (
     score_sample,
 )
 from pdf_recognition_engine.config import Settings
-from pdf_recognition_engine.providers.base import ProviderResult
+from pdf_recognition_engine.providers.base import ProviderCapabilities, ProviderResult
 
 
 def _write_gt(root: Path, status: str, pages: list[dict], *, coverage: str = "synthetic") -> Path:
@@ -73,7 +73,16 @@ class FakePaddle:
         self.calls = 0
 
     def capabilities(self):
-        raise NotImplementedError
+        return ProviderCapabilities(
+            provider_name=self.provider_name,
+            input_formats=("pdf", "png"),
+            task_types=("text_ocr", "document_structure"),
+            supports_tables=True,
+            supports_formulas=True,
+            returns_coordinates=True,
+            returns_confidence=True,
+            supports_reading_order=True,
+        )
 
     def parse_page(self, page, task_type):
         self.calls += 1
@@ -105,7 +114,16 @@ class FakeMinerU:
         self.calls = 0
 
     def capabilities(self):
-        raise NotImplementedError
+        return ProviderCapabilities(
+            provider_name=self.provider_name,
+            input_formats=("pdf", "png"),
+            task_types=("document_structure",),
+            supports_tables=True,
+            supports_formulas=True,
+            returns_coordinates=True,
+            returns_confidence=False,
+            supports_reading_order=True,
+        )
 
     def parse_page(self, page, task_type):
         self.calls += 1
@@ -165,7 +183,7 @@ def test_numeric_metric_extracts_dates_amounts_and_identifiers() -> None:
     assert metrics["numeric_field_accuracy"] == 0.5
     assert metrics["numeric_field_recall"] == 0.5
     assert metrics["numeric_field_precision"] == 2 / 3
-    assert metrics["numeric_field_f1"] == 4 / 7
+    assert abs(metrics["numeric_field_f1"] - 4 / 7) < 1e-12
 
     empty = numeric_metrics("no numbers here", "still none")
     assert empty["numeric_field_accuracy"] is None

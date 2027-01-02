@@ -320,7 +320,7 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
         "paddleocr",
     ]
     assert page["route"] == "mineru_vlm"
-    assert page["blocks"][0]["text"] == "mineru"
+    assert all(block.get("provider") == "mineru" for block in page["blocks"])
     assert page["processing_attempts"][0]["failure_type"] == FAILURE_QUALITY
     assert page["processing_attempts"][0]["quality_action"] == "escalate"
     trace = page["routing_trace"]
