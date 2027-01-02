@@ -584,7 +584,9 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
 
     comparison = json.loads((result_dir / "provider-comparison.json").read_text(encoding="utf-8"))
     assert comparison["modes_compared"] == ["native_only", "paddle_only", "mineru_only"]
-    assert comparison["comparisons"]["text"]["best_mode"] in {"native_only", "paddle_only"}
+    assert comparison["comparisons"]["text"]["comparison_status"] == "tied"
+    assert comparison["comparisons"]["text"]["best_mode"] is None
+    assert comparison["comparisons"]["text"]["best_modes"] == ["native_only", "paddle_only"]
     assert comparison["comparisons"]["text"]["values"]["mineru_only"] > 0.5
 
     routing = json.loads((result_dir / "routing-analysis.json").read_text(encoding="utf-8"))
