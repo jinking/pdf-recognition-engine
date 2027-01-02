@@ -36,12 +36,12 @@ It does not claim a recognition-quality improvement.
 
 ## CI and regression tests
 
-GitHub Actions run: `53272531263`
+GitHub Actions run: `53273697204`
 
 | Check | Python 3.11 | Python 3.12 |
 |---|---:|---:|
 | Ruff | Pass | Pass |
-| Full pytest | 222 passed, 10 skipped | 222 passed, 10 skipped |
+| Full pytest | 224 passed, 10 skipped | 224 passed, 10 skipped |
 | Mandatory provider fixture replay | Pass | Pass |
 | Fixture integrity | Pass | Pass |
 | Schema validation | Pass | Pass |
@@ -57,7 +57,7 @@ The original PR #3 report and `sample-results/` contain summarized per-page outc
 
 Therefore:
 
-- The corrected metric code is covered by deterministic unit tests.
+- The corrected metric code is covered by deterministic unit tests, including tied-engine ranking and the V1.2.1 report version.
 - The existing real-provider scores must not be copied forward as V1.2.1 scores.
 - Equal formula scores of zero are reported as a tie, not as a best-engine ranking.
 - No claim is made that smart routing now exceeds MinerU-only.
