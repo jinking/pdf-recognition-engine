@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-ROUTING_RULES_VERSION = "1.4.0"
+ROUTING_RULES_VERSION = "1.5.0"
 
 # Engine attempts are provider-level calls per page.  Transport retries inside
 # one provider call are counted separately by ``retry_policy``.
@@ -37,6 +37,38 @@ PROVIDER_TASK_TYPES: dict[str, str] = {
     "mineru_vlm": "document_structure",
     "mixed": "document_structure",
 }
+
+
+
+def route_candidates(primary: str, features: dict[str, Any] | None = None) -> tuple[str, ...]:
+    """Single source of truth for the ordered candidate route list.
+
+    ``RouteDecision.candidates`` and ``RoutePlan.fallbacks`` are both derived
+    from this function and the ``ESCALATION_CAPABILITIES`` table; there is no
+    second candidate configuration.
+    """
+
+    ordered = [primary]
+    for candidate in escalation_candidates(primary, features or {}):
+        if candidate not in ordered:
+            ordered.append(candidate)
+    return tuple(ordered)
+
+
+def _make_decision(
+    route: str,
+    task_type: str,
+    reason: str,
+    features: dict[str, Any],
+    score: int | None,
+) -> "RouteDecision":
+    return RouteDecision(
+        route=route,
+        task_type=task_type,
+        reason=reason,
+        candidates=route_candidates(route, features),
+        score=score,
+    )
 
 
 @dataclass(frozen=True)
@@ -71,91 +103,31 @@ def route_page(features: dict[str, Any], source_type: str) -> RouteDecision:
                 if formula_visual_candidates >= 3
                 else "Raster page has strong image-side layout complexity"
             )
-            return RouteDecision(
-                "mineru_vlm",
-                "document_structure",
-                reason,
-                ("mineru_vlm", "paddle_structure"),
-                score,
-            )
+            return _make_decision("mineru_vlm", "document_structure", reason, features, score)
         if tables:
-            return RouteDecision(
-                "paddle_structure",
-                "document_structure",
-                "Table/form structure candidate",
-                ("paddle_structure", "mineru_vlm"),
-                score,
-            )
+            return _make_decision("paddle_structure", "document_structure", "Table/form structure candidate", features, score)
         if score is not None and score >= 20:
-            return RouteDecision(
-                "paddle_structure",
-                "document_structure",
-                "Raster page has a moderate multi-column or layout signal",
-                ("paddle_structure", "mineru_vlm"),
-                score,
-            )
+            return _make_decision("paddle_structure", "document_structure", "Raster page has a moderate multi-column or layout signal", features, score)
         reason = (
             "Scanned PDF has no strong raster structure signal"
             if source_type == "scanned_pdf"
             else "Standalone image has no strong raster structure signal"
         )
-        return RouteDecision(
-            "paddle_text_ocr",
-            "text_ocr",
-            reason,
-            ("paddle_text_ocr", "mineru_vlm"),
-            score,
-        )
+        return _make_decision("paddle_text_ocr", "text_ocr", reason, features, score)
 
     score = int(features.get("layout_complexity_score", 0) or 0)
     if source_type == "hybrid":
-        return RouteDecision(
-            "mineru_vlm",
-            "document_structure",
-            "Hybrid page contains native text and embedded visual content; page-level visual parsing is required because region-level OCR is not implemented",
-            ("mineru_vlm", "native_pdf"),
-            score,
-        )
+        return _make_decision("mineru_vlm", "document_structure", "Hybrid page contains native text and embedded visual content; page-level visual parsing is required because region-level OCR is not implemented", features, score)
     if features.get("native_text_passes"):
         if score >= 60:
-            return RouteDecision(
-                "mineru_vlm",
-                "document_structure",
-                "Native text is usable, but page structure has a very strong complexity signal; preserve native text as fallback",
-                ("mineru_vlm", "native_pdf"),
-                score,
-            )
-        return RouteDecision(
-            "native_pdf",
-            "native_text_and_structure",
-            "Native text layer passes the initial local quality heuristic",
-            ("native_pdf", "pdfplumber"),
-            score,
-        )
+            return _make_decision("mineru_vlm", "document_structure", "Native text is usable, but page structure has a very strong complexity signal; preserve native text as fallback", features, score)
+        return _make_decision("native_pdf", "native_text_and_structure", "Native text layer passes the initial local quality heuristic", features, score)
 
     if score >= 40:
-        return RouteDecision(
-            "mineru_vlm",
-            "document_structure",
-            "Strong complex-layout signal",
-            ("mineru_vlm", "paddle_structure"),
-            score,
-        )
+        return _make_decision("mineru_vlm", "document_structure", "Strong complex-layout signal", features, score)
     if features.get("table_candidate_count") or score >= 20:
-        return RouteDecision(
-            "paddle_structure",
-            "document_structure",
-            "Table/form or moderate structure signal",
-            ("paddle_structure", "mineru_vlm"),
-            score,
-        )
-    return RouteDecision(
-        "paddle_text_ocr",
-        "text_ocr",
-        "Unreliable native text layer; ordinary OCR candidate",
-        ("paddle_text_ocr", "mineru_vlm"),
-        score,
-    )
+        return _make_decision("paddle_structure", "document_structure", "Table/form or moderate structure signal", features, score)
+    return _make_decision("paddle_text_ocr", "text_ocr", "Unreliable native text layer; ordinary OCR candidate", features, score)
 
 
 def escalation_candidates(route: str, features: dict[str, Any] | None = None) -> list[str]:

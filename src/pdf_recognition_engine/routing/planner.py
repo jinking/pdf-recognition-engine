@@ -12,6 +12,7 @@ from .policies import (
     ROUTING_RULES_VERSION,
     RouteDecision,
     escalation_candidates,
+    route_candidates,
     route_page,
 )
 
@@ -48,11 +49,20 @@ def build_route_plan(
 ) -> RoutePlan:
     """Turn a deterministic route decision into a bounded executable plan."""
 
+    # Single source of truth: the plan consumes the same ordered candidate
+    # list that route_candidates() produces for RouteDecision.  If a caller
+    # constructed a RouteDecision with explicit candidates, they are used
+    # as-is so the decision and the plan cannot drift apart.
+    candidates = decision.candidates or route_candidates(decision.route, features or {})
     fallbacks = tuple(
-        name
-        for name in escalation_candidates(decision.route, features or {})
-        if name != decision.route
+        name for name in candidates if name != decision.route
     )
+    if not fallbacks:
+        fallbacks = tuple(
+            name
+            for name in escalation_candidates(decision.route, features or {})
+            if name != decision.route
+        )
     # Primary attempt plus at most one escalation attempt, bounded regardless
     # of how many fallbacks are planned.
     max_attempts = min(
@@ -80,7 +90,7 @@ def build_route_plan(
         max_attempts=max_attempts,
         retry_policy=retry_policy,
         escalation_conditions=tuple(
-            sorted(ESCALATION_FAILURE_CODES | ESCALATION_WARNING_CODES)
+            sorted(set(ESCALATION_FAILURE_CODES) | set(ESCALATION_WARNING_CODES))
         ),
         budget_policy=budget_policy,
         reason=decision.reason,

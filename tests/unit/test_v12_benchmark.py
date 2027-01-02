@@ -7,7 +7,12 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from pdf_recognition_engine.benchmark_gt import load_sample_ground_truth
+from pdf_recognition_engine.benchmark_gt import (
+    GroundTruthBlock,
+    GroundTruthPage,
+    SampleGroundTruth,
+    load_sample_ground_truth,
+)
 from pdf_recognition_engine.benchmark_metrics import (
     bbox_iou,
     compare_tables,
@@ -522,7 +527,7 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
         for mode in MODES:
             assert (result_dir / "sample-results" / sample_id / f"{mode}.json").is_file()
 
-    assert report["benchmark_version"] == "1.2.0"
+    assert report["benchmark_version"] == "1.2.1"
     assert report["modes"] == list(MODES)
     assert report["sample_count"] == 2
     for mode in MODES:
@@ -540,11 +545,12 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
     # Each of the two samples calls the provider once in the single-engine modes.
     assert report["mode_summaries"]["paddle_only"]["metrics"]["performance"]["api_cost"] == 0.002
     assert report["mode_summaries"]["mineru_only"]["metrics"]["performance"]["api_cost"] == 0.004
-    # Smart routing starts with a configured provider for this short native page
-    # and escalates on the quality failure, so both provider calls are billed.
+    # Capability-aware routing: the synthetic asset hard failure maps to no
+    # recovery capability, so no fallback provider is called, nothing is
+    # escalated, and only the primary provider call is billed per sample.
     smart_performance = report["mode_summaries"]["smart_routing"]["metrics"]["performance"]
-    assert smart_performance["api_cost"] == 0.006
-    assert smart_performance["escalation_count"] == 2
+    assert smart_performance["api_cost"] == 0.002
+    assert smart_performance["escalation_count"] == 0
     assert report["mode_summaries"]["native_only"]["metrics"]["performance"]["api_cost"] == 0.0
 
     comparison = json.loads((result_dir / "provider-comparison.json").read_text(encoding="utf-8"))
@@ -605,7 +611,7 @@ def test_v12_cli_runs_selected_modes_and_rejects_unknown_modes(tmp_path: Path, c
     )
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["benchmark_version"] == "1.2.0"
+    assert payload["benchmark_version"] == "1.2.1"
     assert payload["modes"] == ["native_only"]
     assert payload["sample_count"] == 1
     assert (result_dir / "report.md").is_file()
@@ -616,3 +622,333 @@ def test_v12_cli_runs_selected_modes_and_rejects_unknown_modes(tmp_path: Path, c
     )
     assert bad_code == 1
     assert json.loads(capsys.readouterr().out)["status"] == "failed"
+
+
+# ---------------------------------------------------------------------------
+# V1.2.1 metric corrections: precision/recall, missing formulas, one-to-one
+# table matching, reading-order coverage and availability statuses.
+# ---------------------------------------------------------------------------
+
+def _sample_gt(pages: list[GroundTruthPage]) -> SampleGroundTruth:
+    return SampleGroundTruth(
+        sample_id="SYN",
+        status="source_verified",
+        coverage="unit test",
+        unavailable_reason=None,
+        pages={page.page_number: page for page in pages},
+        raw_status={"ground_truth_source": "unit-test synthetic reference"},
+    )
+
+
+def _doc_page(page_number: int, blocks: list[dict]) -> dict:
+    return {
+        "page_number": page_number,
+        "status": "completed",
+        "blocks": blocks,
+        "processing_attempts": [],
+    }
+
+
+def _text_block(block_id, text, bbox, order=1):
+    return {
+        "block_id": block_id,
+        "type": "paragraph",
+        "text": text,
+        "bbox": bbox,
+        "reading_order": order,
+        "provider": "test",
+        "warnings": [],
+    }
+
+
+def test_numeric_metrics_report_precision_recall_f1_and_error_counts() -> None:
+    reference = "日期 2024-01-15 金额 ¥1,000 编号 AB-123 代码 X9Z"
+    # Prediction: one wrong date (FP+FN), correct amount, extra identifier.
+    hypothesis = "日期 2024-01-16 金额 ¥1,000 编号 AB-123 编号 ZZ-999"
+    metrics = numeric_metrics(reference, hypothesis)
+    assert metrics["true_positive"] == 2
+    assert metrics["false_negative"] == 2
+    assert metrics["false_positive"] == 2
+    assert metrics["numeric_recall"] == 0.5
+    assert metrics["numeric_precision"] == 0.5
+    assert metrics["numeric_f1"] == 0.5
+    # Legacy alias still present for V1.2 report compatibility.
+    assert metrics["numeric_field_accuracy"] == metrics["numeric_recall"]
+    date = metrics["counts"]["date"]
+    assert date["gt_tokens"] == 1 and date["pred_tokens"] == 1
+    assert date["matched_gt"] == 0 and date["matched_pred"] == 0
+    identifier = metrics["counts"]["identifier"]
+    assert identifier["gt_tokens"] == 2 and identifier["matched_gt"] == 1
+    assert identifier["pred_tokens"] == 2 and identifier["matched_pred"] == 1
+    assert metrics["identifier_precision"] == 0.5
+    assert metrics["identifier_recall"] == 0.5
+    assert metrics["amount_f1"] == 1.0
+    # Raw match quantities stay traceable per category.
+    assert set(metrics["counts"]) == {"date", "amount", "identifier"}
+
+
+def test_formula_missing_and_extra_formulas_are_counted_as_errors() -> None:
+    gt_page = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        formulas=[
+            GroundTruthBlock("formula", latex="a^2 + b^2 = c^2", bbox_pt=[10, 10, 100, 30]),
+            GroundTruthBlock("formula", latex="E = mc^2", bbox_pt=[10, 40, 100, 60]),
+            GroundTruthBlock("formula"),  # no LaTeX: excluded from exact matching
+            GroundTruthBlock("formula", latex="x = 1", bbox_pt=[10, 200, 100, 220], ignore=True),
+        ],
+    )
+    document = {
+        "pages": [
+            _doc_page(
+                1,
+                [
+                    {
+                        "block_id": "f1",
+                        "type": "formula",
+                        "text": "a^2 + b^2 = c^2",
+                        "bbox": [10, 10, 100, 30],
+                        "formula": {"latex": "a^2 + b^2 = c^2"},
+                    },
+                    {
+                        "block_id": "f2",
+                        "type": "formula",
+                        "text": "E = mc^3",
+                        "bbox": [10, 40, 100, 60],
+                        "formula": {"latex": "E = mc^3"},
+                    },
+                    {
+                        "block_id": "f3",
+                        "type": "formula",
+                        "text": "w + x + y + z",
+                        "bbox": [300, 300, 400, 320],
+                        "formula": {"latex": "w + x + y + z"},
+                    },
+                ],
+            )
+        ]
+    }
+    scored = score_sample(
+        {"pages": document["pages"]}, _sample_gt([gt_page]), duration_seconds=1.0
+    )
+    group = scored["metrics"]["formula"]
+    assert scored["scoring_status"] == "scored"
+    # 4 GT formulas, one ignored, one without LaTeX -> 2 scorable.
+    assert group["formulas_expected"] == 3
+    assert group["formulas_without_latex"] == 1
+    assert group["formulas_with_latex"] == 2
+    assert group["formulas_matched"] == 2
+    assert group["formulas_exact"] == 1
+    assert group["formulas_incorrect"] == 1
+    assert group["formulas_missing"] == 0
+    assert group["formulas_extra"] == 1
+    assert group["exact_match_rate"] == 0.5
+    assert group["recall"] == 1.0
+    assert group["precision"] == 0.5
+    assert group["status"] == "measured"
+
+    # Now the second GT formula has no prediction at all: missing counts.
+    gt_missing = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        formulas=[
+            GroundTruthBlock("formula", latex="a^2 + b^2 = c^2", bbox_pt=[10, 10, 100, 30]),
+            GroundTruthBlock("formula", latex="E = mc^2", bbox_pt=[10, 40, 100, 60]),
+        ],
+    )
+    scored_missing = score_sample(
+        {"pages": [_doc_page(1, [document["pages"][0]["blocks"][0]])]},
+        _sample_gt([gt_missing]),
+    )
+    group_missing = scored_missing["metrics"]["formula"]
+    assert group_missing["formulas_missing"] == 1
+    assert group_missing["recall"] == 0.5
+    assert group_missing["exact_match_rate"] == 0.5
+
+    # GT formulas exist but none has LaTeX: partial, never a fabricated zero.
+    gt_no_latex = GroundTruthPage(
+        page_number=1,
+        annotation_status="partial",
+        formulas=[GroundTruthBlock("formula"), GroundTruthBlock("formula")],
+    )
+    scored_partial = score_sample(
+        {"pages": [_doc_page(1, [document["pages"][0]["blocks"][0]])]},
+        _sample_gt([gt_no_latex]),
+    )
+    group_partial = scored_partial["metrics"]["formula"]
+    assert group_partial["status"] == "partial"
+    assert group_partial["exact_match_rate"] is None
+    assert group_partial["recall"] is None
+    assert group_partial["formulas_without_latex"] == 2
+
+
+def test_table_matching_is_one_to_one_between_gt_and_predictions() -> None:
+    gt_page = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        tables=[
+            GroundTruthBlock(
+                "table",
+                html="<table><tr><td>A</td></tr></table>",
+                bbox_pt=[0, 0, 100, 50],
+            ),
+            GroundTruthBlock(
+                "table",
+                html="<table><tr><td>B</td></tr></table>",
+                bbox_pt=[0, 100, 100, 150],
+            ),
+        ],
+    )
+    overlapping = {
+        "block_id": "t1",
+        "type": "table",
+        "text": "",
+        "bbox": [0, 0, 100, 50],  # exactly matches GT table 1
+        "table": {
+            "table_id": "t1",
+            "row_count": 1,
+            "column_count": 1,
+            "cells": [{"row_index": 0, "column_index": 0, "text": "A"}],
+        },
+    }
+    duplicate = {
+        **overlapping,
+        "block_id": "t2",
+        "bbox": [1, 1, 99, 49],  # also overlaps GT table 1 (IoU ~0.92)
+    }
+    scored = score_sample(
+        {"pages": [_doc_page(1, [overlapping, duplicate])]}, _sample_gt([gt_page])
+    )
+    group = scored["metrics"]["table"]
+    # Both predictions point at GT table 1, but a GT table matches at most one
+    # prediction; the duplicate stays unmatched and GT table 2 is scored
+    # against an empty grid.
+    assert group["tables_expected"] == 2
+    assert group["tables_matched"] == 1
+    assert group["tables_scored"] == 2
+    assert group["table_match_rate"] == 0.5
+    assert group["status"] == "measured"
+    page_result = scored["page_results"][0]["table"]
+    assert page_result["tables_matched"] == 1
+
+    # Two GT tables without bbox consume the two predictions in order.
+    gt_no_bbox = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        tables=[
+            GroundTruthBlock("table", html="<table><tr><td>A</td></tr></table>"),
+            GroundTruthBlock("table", html="<table><tr><td>B</td></tr></table>"),
+        ],
+    )
+    pred_a = dict(overlapping, block_id="a", bbox=[0, 0, 50, 50])
+    pred_b = dict(overlapping, block_id="b", bbox=[200, 200, 250, 250])
+    scored_two = score_sample(
+        {"pages": [_doc_page(1, [pred_a, pred_b])]}, _sample_gt([gt_no_bbox])
+    )
+    group_two = scored_two["metrics"]["table"]
+    assert group_two["tables_matched"] == 2
+    assert group_two["table_match_rate"] == 1.0
+
+    # GT tables without HTML stay visible and demote the status to partial.
+    gt_partial = GroundTruthPage(
+        page_number=1,
+        annotation_status="partial",
+        tables=[
+            GroundTruthBlock("table", html="<table><tr><td>A</td></tr></table>"),
+            GroundTruthBlock("table"),  # no HTML structure
+        ],
+    )
+    scored_partial = score_sample(
+        {"pages": [_doc_page(1, [pred_a])]}, _sample_gt([gt_partial])
+    )
+    group_partial = scored_partial["metrics"]["table"]
+    assert group_partial["status"] == "partial"
+    assert group_partial["tables_without_structure"] == 1
+    assert group_partial["tables_scored"] == 1
+
+
+def test_reading_order_reports_match_coverage_not_only_matched_pairs() -> None:
+    gt_blocks = [
+        GroundTruthBlock("text_block", text="A", bbox_pt=[10, 10, 100, 40], reading_order=1),
+        GroundTruthBlock("text_block", text="B", bbox_pt=[10, 100, 100, 130], reading_order=2),
+        GroundTruthBlock("text_block", text="C", bbox_pt=[10, 200, 100, 230], reading_order=3),
+    ]
+    gt_page = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        text_blocks=gt_blocks,
+    )
+    good_prediction = [
+        _text_block("p1", "A", [10, 10, 100, 40], order=1),
+        _text_block("p2", "B", [10, 100, 100, 130], order=2),
+        _text_block("p3", "C", [10, 200, 100, 230], order=3),
+        _text_block("p4", "extra", [300, 10, 380, 40], order=4),
+    ]
+    scored = score_sample(
+        {"pages": [_doc_page(1, good_prediction)]}, _sample_gt([gt_page])
+    )
+    group = scored["metrics"]["reading_order"]
+    assert group["gt_regions_total"] == 3
+    assert group["predicted_regions_total"] == 4
+    assert group["matched_regions"] == 3
+    assert group["region_match_recall"] == 1.0
+    assert group["region_match_precision"] == 0.75
+    assert group["pairwise_order_accuracy"] == 1.0
+    assert group["adjacent_order_accuracy"] == 1.0
+    assert group["status"] == "measured"
+
+    # Only one of three GT regions matched: order metrics are not available,
+    # but the coverage recall of 1/3 is honestly reported.
+    sparse_prediction = [_text_block("p1", "A", [10, 10, 100, 40], order=1)]
+    scored_sparse = score_sample(
+        {"pages": [_doc_page(1, sparse_prediction)]}, _sample_gt([gt_page])
+    )
+    group_sparse = scored_sparse["metrics"]["reading_order"]
+    assert group_sparse["matched_regions"] == 1
+    assert group_sparse["region_match_recall"] == 1 / 3
+    assert group_sparse["pairwise_order_accuracy"] is None
+    assert group_sparse["status"] == "not_available"
+
+
+def test_every_metric_group_records_gt_source_and_availability() -> None:
+    gt_page = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        text_blocks=[
+            GroundTruthBlock("text_block", text="Hello", bbox_pt=[10, 10, 100, 40], reading_order=1)
+        ],
+    )
+    scored = score_sample(
+        {"pages": [_doc_page(1, [_text_block("p1", "Hello", [10, 10, 100, 40])])]},
+        _sample_gt([gt_page]),
+    )
+    for group_name, metrics in scored["metrics"].items():
+        assert metrics.get("status") in {"measured", "partial", "not_available"}, group_name
+        if group_name == "performance":
+            continue  # engine-side measurements have no GT provenance
+        assert metrics.get("gt_source") == "unit-test synthetic reference", group_name
+        assert metrics.get("method"), group_name
+
+
+def test_provider_comparison_does_not_pick_a_best_engine_on_all_zero_ties() -> None:
+    from pdf_recognition_engine.benchmark_v12 import _best_mode
+
+    summaries = {
+        mode: {"metrics": {"formula": {"exact_match_rate": 0.0}}}
+        for mode in ("native_only", "paddle_only", "mineru_only")
+    }
+    result = _best_mode(summaries, "formula", "exact_match_rate")
+    assert result["best_mode"] is None
+    assert result["tie"] is True
+    assert result["tie_note"]
+    assert result["values"] == {
+        "native_only": 0.0,
+        "paddle_only": 0.0,
+        "mineru_only": 0.0,
+    }
+
+    # A real difference still selects a best engine.
+    summaries["mineru_only"]["metrics"]["formula"]["exact_match_rate"] = 0.5
+    result = _best_mode(summaries, "formula", "exact_match_rate")
+    assert result["best_mode"] == "mineru_only"
+    assert result["tie"] is False

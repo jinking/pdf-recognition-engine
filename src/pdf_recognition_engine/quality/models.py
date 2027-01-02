@@ -101,6 +101,7 @@ class QualityReport:
     recommended_action: str
     quality_policy_version: str
     decision_reasons: list[str] = field(default_factory=list)
+    required_capabilities: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -114,4 +115,5 @@ class QualityReport:
             "recommended_action": self.recommended_action,
             "quality_policy_version": self.quality_policy_version,
             "decision_reasons": list(self.decision_reasons),
+            "required_capabilities": list(self.required_capabilities),
         }

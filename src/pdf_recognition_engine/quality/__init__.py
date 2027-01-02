@@ -18,7 +18,15 @@ from .models import (
     QualityReport,
     content_not_measured,
 )
-from .policy import QUALITY_POLICY_VERSION, decide_action, overall_status
+from .policy import (
+    CONTENT_FAILURE_CODES,
+    FAILURE_TYPE_TO_CAPABILITY,
+    QUALITY_POLICY_VERSION,
+    decide_action,
+    escalation_requirements,
+    overall_status,
+    required_capabilities,
+)
 from .reading_order import (
     detect_column_gutters,
     detect_columns,
@@ -29,7 +37,9 @@ from .reading_order import (
 __all__ = [
     "CONTENT_METRIC_NOTE",
     "DIMENSION_STATUSES",
+    "CONTENT_FAILURE_CODES",
     "DIMENSIONS",
+    "FAILURE_TYPE_TO_CAPABILITY",
     "QUALITY_POLICY_VERSION",
     "RECOMMENDED_ACTIONS",
     "DimensionReport",
@@ -43,4 +53,6 @@ __all__ = [
     "evaluate_reading_order",
     "order_blocks_column_major",
     "overall_status",
+    "escalation_requirements",
+    "required_capabilities",
 ]

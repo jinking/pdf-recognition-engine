@@ -1,0 +1,395 @@
+{
+  "sample_id": "OCR-007",
+  "category": "chinese_form",
+  "mode": "mineru_only",
+  "duration_seconds": 70.846503,
+  "error_type": null,
+  "ground_truth_status": "source_verified",
+  "engine": {
+    "document_id": "doc_a0e892ab1d356e8b00e3",
+    "document_status": "completed",
+    "page_count": 2,
+    "routes": {
+      "mineru_vlm": 2
+    },
+    "pages_completed": 2,
+    "pages_partial": 0,
+    "pages_failed": 0,
+    "provider_calls": 2,
+    "escalation_count": 0,
+    "pages_needing_review": 1,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 2,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 2,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "formula: Preflight detected 4 formula candidate(s) but no formula block was recovered"
+        ],
+        "warnings": [
+          "table: 3 table cell(s) are empty",
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-007",
+    "ground_truth_status": "source_verified",
+    "ground_truth_coverage": "2 forms, entity level text + bbox + word boxes + key-value linking",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1,
+      2
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 0.7751405371642723,
+        "character_errors": 1241,
+        "reference_characters": 1601,
+        "text_completeness": 0.2798251093066833,
+        "wer": 0.8947368421052632,
+        "word_errors": 170,
+        "reference_words": 190,
+        "matched_reference_chars": 448,
+        "unavailable_reason": null,
+        "gt_source": "XFUND v1.0 zh validation split (GitHub release assets)",
+        "method": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text"
+      },
+      "numeric": {
+        "status": "measured",
+        "gt_source": "XFUND v1.0 zh validation split (GitHub release assets)",
+        "method": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+        "numeric_field_accuracy": 0.0,
+        "numeric_recall": 0.0,
+        "numeric_precision": null,
+        "numeric_f1": null,
+        "true_positive": 0,
+        "false_negative": 2,
+        "false_positive": 0,
+        "gt_tokens": 2,
+        "pred_tokens": 0,
+        "counts": {
+          "date": {
+            "gt_tokens": 2,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "unavailable_reason": null,
+        "date_accuracy": 0.0,
+        "date_precision": null,
+        "date_f1": null,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": null,
+        "identifier_precision": null,
+        "identifier_f1": null
+      },
+      "table": {
+        "gt_source": "XFUND v1.0 zh validation split (GitHub release assets)",
+        "method": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+        "tables_expected": 0,
+        "tables_matched": 0,
+        "tables_scored": 0,
+        "tables_without_structure": 0,
+        "status": "not_available",
+        "table_match_rate": null,
+        "row_count_accuracy": null,
+        "column_count_accuracy": null,
+        "cell_recognition_accuracy": null,
+        "cell_position_match_rate": null,
+        "structure_complete_rate": null,
+        "unavailable_reason": "Ground truth has no table annotations"
+      },
+      "formula": {
+        "gt_source": "XFUND v1.0 zh validation split (GitHub release assets)",
+        "method": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+        "formulas_expected": 0,
+        "formulas_without_latex": 0,
+        "formulas_with_latex": 0,
+        "formulas_matched": 0,
+        "formulas_missing": 0,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "status": "not_available",
+        "exact_match_rate": null,
+        "recall": null,
+        "precision": null,
+        "unavailable_reason": "Ground truth has no formula annotations"
+      },
+      "reading_order": {
+        "gt_source": "XFUND v1.0 zh validation split (GitHub release assets)",
+        "method": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+        "gt_regions_total": 0,
+        "predicted_regions_total": 39,
+        "matched_regions": 0,
+        "status": "not_available",
+        "region_match_recall": null,
+        "region_match_precision": 0.0,
+        "standard_reading_order_match_rate": null,
+        "adjacent_order_accuracy": null,
+        "pairwise_order_accuracy": null,
+        "blocks_matched": 0,
+        "pairs_expected": 0,
+        "pairs_concordant": 0,
+        "adjacent_expected": 0,
+        "adjacent_preserved": 0,
+        "unavailable_reason": "Insufficient matched blocks to evaluate reading order"
+      },
+      "coordinate": {
+        "status": "measured",
+        "gt_source": "XFUND v1.0 zh validation split (GitHub release assets)",
+        "method": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": 0.7316690130367917,
+        "bbox_precision": 0.3076923076923077,
+        "bbox_recall": 0.06315789473684211,
+        "bbox_f1": 0.10480349344978167,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 190,
+        "predicted_blocks": 39,
+        "matched_regions": 12,
+        "iou_sum": 8.7800281564415,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 39,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "method": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+        "document_seconds": 70.846503,
+        "page_seconds": 35.4232515,
+        "provider_calls": 2,
+        "escalation_count": 0,
+        "api_cost": null,
+        "cost_known": false,
+        "unknown_cost_attempts": 2,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 2
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 242,
+          "reference_characters": 575,
+          "matched_reference_chars": 421,
+          "word_errors": 52,
+          "reference_words": 71
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 0,
+          "predicted_regions_total": 34,
+          "matched_regions": 0,
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 71,
+          "predicted_blocks": 34,
+          "matched_regions": 9,
+          "iou_sum": 6.653025644849731,
+          "out_of_bounds": 0,
+          "checked_boxes": 34
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 2,
+        "text": {
+          "character_errors": 999,
+          "reference_characters": 1026,
+          "matched_reference_chars": 27,
+          "word_errors": 118,
+          "reference_words": 119
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 2,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 0,
+          "predicted_regions_total": 5,
+          "matched_regions": 0,
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 119,
+          "predicted_blocks": 5,
+          "matched_regions": 3,
+          "iou_sum": 2.1270025115917677,
+          "out_of_bounds": 0,
+          "checked_boxes": 5
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": false,
+      "has_table_structure_reference": false,
+      "has_formula_reference": false,
+      "has_formula_latex_reference": false,
+      "has_reading_order_reference": false
+    }
+  },
+  "rescored": {
+    "source": "/tmp/pr-v12/benchmark-results/ocr-test-set-v1-v12/sample-results/OCR-007/mineru_only.json",
+    "benchmark_version": "1.2.1",
+    "engine_rerun": false,
+    "note": "metrics recomputed offline from the archived V1.2 document.json"
+  }
+}

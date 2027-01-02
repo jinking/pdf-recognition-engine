@@ -28,7 +28,7 @@ from .engine import run_document
 from .routing import ROUTING_RULES_VERSION
 from .utils import atomic_write
 
-BENCHMARK_VERSION = "1.2.0"
+BENCHMARK_VERSION = "1.2.1"
 MODES = ("native_only", "paddle_only", "mineru_only", "smart_routing")
 MODE_ROUTES: dict[str, str | None] = {
     "native_only": "native_pdf",
@@ -343,10 +343,14 @@ def run_benchmark(
 def _measured_entries(
     rows: list[dict[str, Any]], group: str
 ) -> list[dict[str, Any]]:
+    # ``partial`` entries carry honestly-scoped subsets (e.g. GT tables without
+    # HTML); they are pooled with their own reduced status instead of being
+    # dropped, so partial coverage is visible in the mode summary.
     return [
         row["scoring"]["metrics"][group]
         for row in rows
-        if row["scoring"].get("metrics", {}).get(group, {}).get("status") == "measured"
+        if row["scoring"].get("metrics", {}).get(group, {}).get("status")
+        in {"measured", "partial"}
     ]
 
 
@@ -420,11 +424,29 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
             for key in pooled[category]:
                 pooled[category][key] += int(counts.get(key) or 0)
     total_gt = sum(item["gt_tokens"] for item in pooled.values())
-    total_matched = sum(item["matched_gt"] for item in pooled.values())
+    total_pred = sum(item["pred_tokens"] for item in pooled.values())
+    total_matched_gt = sum(item["matched_gt"] for item in pooled.values())
+    total_matched_pred = sum(item["matched_pred"] for item in pooled.values())
+    numeric_recall = total_matched_gt / total_gt if total_gt else None
+    numeric_precision = total_matched_pred / total_pred if total_pred else None
     numeric_metric: dict[str, Any] = {
         "status": "measured" if total_gt else "not_available",
         "samples_measured": len(numeric_entries),
-        "numeric_field_accuracy": total_matched / total_gt if total_gt else None,
+        "numeric_field_accuracy": numeric_recall,
+        "numeric_recall": numeric_recall,
+        "numeric_precision": numeric_precision,
+        "numeric_f1": (
+            2 * numeric_precision * numeric_recall / (numeric_precision + numeric_recall)
+            if numeric_precision is not None
+            and numeric_recall is not None
+            and numeric_precision + numeric_recall
+            else None
+        ),
+        "true_positive": total_matched_gt,
+        "false_negative": total_gt - total_matched_gt,
+        "false_positive": total_pred - total_matched_pred,
+        "gt_tokens": total_gt,
+        "pred_tokens": total_pred,
         "counts": pooled if total_gt else {},
         "method": METRIC_METHODS["numeric"],
         "unavailable_reason": None
@@ -432,21 +454,40 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
         else "No numeric tokens were found in the available reference text",
     }
     for category, counts in pooled.items():
-        numeric_metric[f"{category}_accuracy"] = (
+        category_recall = (
             counts["matched_gt"] / counts["gt_tokens"] if counts["gt_tokens"] else None
         )
-        numeric_metric[f"{category}_precision"] = (
+        category_precision = (
             counts["matched_pred"] / counts["pred_tokens"] if counts["pred_tokens"] else None
+        )
+        numeric_metric[f"{category}_accuracy"] = category_recall
+        numeric_metric[f"{category}_precision"] = category_precision
+        numeric_metric[f"{category}_f1"] = (
+            2 * category_precision * category_recall / (category_precision + category_recall)
+            if category_precision is not None
+            and category_recall is not None
+            and category_precision + category_recall
+            else None
         )
     metrics["numeric"] = numeric_metric
 
     # Tables
     table_entries = _measured_entries(rows, "table")
     tables_scored = sum(int(entry.get("tables_scored") or 0) for entry in table_entries)
+    tables_expected = sum(int(entry.get("tables_expected") or 0) for entry in table_entries)
+    tables_matched = sum(int(entry.get("tables_matched") or 0) for entry in table_entries)
     cells_expected = sum(int(entry.get("cells_expected") or 0) for entry in table_entries)
+    table_statuses = {entry.get("status") for entry in table_entries}
     metrics["table"] = {
-        "status": "measured" if tables_scored else "not_available",
+        "status": (
+            "measured"
+            if tables_scored and "partial" not in table_statuses
+            else ("partial" if tables_scored else "not_available")
+        ),
         "samples_measured": len(table_entries),
+        "tables_expected": tables_expected,
+        "tables_matched": tables_matched,
+        "table_match_rate": tables_matched / tables_scored if tables_scored else None,
         "tables_scored": tables_scored,
         "row_count_accuracy": _weighted(
             [(entry.get("row_count_accuracy"), float(entry.get("tables_scored") or 0)) for entry in table_entries]
@@ -476,20 +517,39 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     # Formulas
     formula_entries = _measured_entries(rows, "formula")
     latex_expected = sum(int(entry.get("formulas_with_latex") or 0) for entry in formula_entries)
+    formulas_matched = sum(int(entry.get("formulas_matched") or 0) for entry in formula_entries)
+    formulas_exact = sum(int(entry.get("formulas_exact") or 0) for entry in formula_entries)
+    formulas_incorrect = sum(
+        int(entry.get("formulas_incorrect") or 0) for entry in formula_entries
+    )
+    formula_statuses = {entry.get("status") for entry in formula_entries}
+    if not formula_entries:
+        formula_status = "not_available"
+    elif latex_expected == 0:
+        formula_status = "partial"
+    else:
+        formula_status = "partial" if "partial" in formula_statuses else "measured"
     metrics["formula"] = {
-        "status": "measured" if latex_expected else "not_available",
+        "status": formula_status,
         "samples_measured": len(formula_entries),
-        "formulas_with_latex": latex_expected if latex_expected else None,
-        "exact_match_rate": (
-            sum(int(entry.get("formulas_exact") or 0) for entry in formula_entries) / latex_expected
-            if latex_expected
-            else None
+        "formulas_expected": sum(
+            int(entry.get("formulas_expected") or 0) for entry in formula_entries
         ),
+        "formulas_with_latex": latex_expected if latex_expected else None,
+        "formulas_matched": formulas_matched,
+        "formulas_missing": sum(
+            int(entry.get("formulas_missing") or 0) for entry in formula_entries
+        ),
+        "formulas_exact": formulas_exact,
+        "formulas_incorrect": formulas_incorrect,
+        "formulas_extra": sum(
+            int(entry.get("formulas_extra") or 0) for entry in formula_entries
+        ),
+        "exact_match_rate": formulas_exact / latex_expected if latex_expected else None,
+        "recall": formulas_matched / latex_expected if latex_expected else None,
+        "precision": formulas_exact / formulas_matched if formulas_matched else None,
         "structure_error_rate": (
-            sum(int(entry.get("formulas_structure_error") or 0) for entry in formula_entries)
-            / latex_expected
-            if latex_expected
-            else None
+            formulas_incorrect / latex_expected if latex_expected else None
         ),
         "method": METRIC_METHODS["formula"],
         "unavailable_reason": None
@@ -501,10 +561,30 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     reading_entries = _measured_entries(rows, "reading_order")
     pairs_expected = sum(int(entry.get("pairs_expected") or 0) for entry in reading_entries)
     adjacent_expected = sum(int(entry.get("adjacent_expected") or 0) for entry in reading_entries)
+    gt_regions_total = sum(int(entry.get("gt_regions_total") or 0) for entry in reading_entries)
+    predicted_regions_total = sum(
+        int(entry.get("predicted_regions_total") or 0) for entry in reading_entries
+    )
+    matched_regions = sum(int(entry.get("matched_regions") or 0) for entry in reading_entries)
     metrics["reading_order"] = {
         "status": "measured" if pairs_expected else "not_available",
         "samples_measured": len(reading_entries),
+        "gt_regions_total": gt_regions_total,
+        "predicted_regions_total": predicted_regions_total,
+        "matched_regions": matched_regions,
+        "region_match_recall": (
+            matched_regions / gt_regions_total if gt_regions_total else None
+        ),
+        "region_match_precision": (
+            matched_regions / predicted_regions_total if predicted_regions_total else None
+        ),
         "standard_reading_order_match_rate": (
+            sum(int(entry.get("adjacent_preserved") or 0) for entry in reading_entries)
+            / adjacent_expected
+            if adjacent_expected
+            else None
+        ),
+        "adjacent_order_accuracy": (
             sum(int(entry.get("adjacent_preserved") or 0) for entry in reading_entries)
             / adjacent_expected
             if adjacent_expected
@@ -614,12 +694,20 @@ def _best_mode(
         values[mode] = value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     candidates = {mode: value for mode, value in values.items() if value is not None}
     best_mode = None
+    tie = False
     if candidates:
         best_mode = (
             min(candidates, key=lambda mode: candidates[mode])
             if lower_is_better
             else max(candidates, key=lambda mode: candidates[mode])
         )
+        best_value = candidates[best_mode]
+        # An all-zero (or otherwise all-equal) metric cannot rank engines:
+        # declaring any mode "best" at 0.0 would fabricate a capability
+        # signal that no ground truth supports.
+        tie = all(value == best_value for value in candidates.values())
+        if tie:
+            best_mode = None
     return {
         "capability": capability,
         "metric": metric,
@@ -627,6 +715,13 @@ def _best_mode(
         "values": values,
         "best_mode": best_mode,
         "best_value": candidates.get(best_mode) if best_mode else None,
+        "tie": tie,
+        "tie_note": (
+            "All measured values are equal, so no best engine can be selected "
+            "from this metric."
+        )
+        if tie
+        else None,
     }
 
 

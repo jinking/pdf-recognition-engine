@@ -1,0 +1,415 @@
+{
+  "sample_id": "OCR-010",
+  "category": "mixed_page",
+  "mode": "smart_routing",
+  "duration_seconds": 83.670242,
+  "error_type": null,
+  "ground_truth_status": "partial",
+  "engine": {
+    "document_id": "doc_c7974df31f0523089452",
+    "document_status": "completed",
+    "page_count": 3,
+    "routes": {
+      "paddle_structure": 1,
+      "mineru_vlm": 2
+    },
+    "pages_completed": 3,
+    "pages_partial": 0,
+    "pages_failed": 0,
+    "provider_calls": 4,
+    "escalation_count": 1,
+    "pages_needing_review": 1,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 4,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "paddle_structure",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 1 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified",
+          "coordinate: 5 block(s) have no bbox"
+        ],
+        "escalation_count": 1,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 2
+        },
+        "provider_calls": 2
+      },
+      {
+        "page_number": 2,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 3,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-010",
+    "ground_truth_status": "partial",
+    "ground_truth_coverage": "3 pages: page 1 complete, page 2 unavailable, page 3 complete",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1,
+      3
+    ],
+    "pages_unavailable": [
+      2
+    ],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 0.30138115852401565,
+        "character_errors": 1462,
+        "reference_characters": 4851,
+        "text_completeness": 0.790146361574933,
+        "wer": 0.3945578231292517,
+        "word_errors": 290,
+        "reference_words": 735,
+        "matched_reference_chars": 3833,
+        "unavailable_reason": null,
+        "gt_source": "page 1 = sample 02 page 1 text layer; page 2 = sample 01 page 3 (no reference annotation available); page 3 = sample 07 page 1 XFUND entity annotations",
+        "method": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text"
+      },
+      "numeric": {
+        "status": "measured",
+        "gt_source": "page 1 = sample 02 page 1 text layer; page 2 = sample 01 page 3 (no reference annotation available); page 3 = sample 07 page 1 XFUND entity annotations",
+        "method": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+        "numeric_field_accuracy": 0.4375,
+        "numeric_recall": 0.4375,
+        "numeric_precision": 0.875,
+        "numeric_f1": 0.5833333333333334,
+        "true_positive": 7,
+        "false_negative": 9,
+        "false_positive": 1,
+        "gt_tokens": 16,
+        "pred_tokens": 8,
+        "counts": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 16,
+            "pred_tokens": 8,
+            "matched_gt": 7,
+            "matched_pred": 7
+          }
+        },
+        "unavailable_reason": null,
+        "date_accuracy": null,
+        "date_precision": null,
+        "date_f1": null,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": 0.4375,
+        "identifier_precision": 0.875,
+        "identifier_f1": 0.5833333333333334
+      },
+      "table": {
+        "gt_source": "page 1 = sample 02 page 1 text layer; page 2 = sample 01 page 3 (no reference annotation available); page 3 = sample 07 page 1 XFUND entity annotations",
+        "method": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+        "tables_expected": 0,
+        "tables_matched": 0,
+        "tables_scored": 0,
+        "tables_without_structure": 0,
+        "status": "not_available",
+        "table_match_rate": null,
+        "row_count_accuracy": null,
+        "column_count_accuracy": null,
+        "cell_recognition_accuracy": null,
+        "cell_position_match_rate": null,
+        "structure_complete_rate": null,
+        "unavailable_reason": "Ground truth has no table annotations"
+      },
+      "formula": {
+        "gt_source": "page 1 = sample 02 page 1 text layer; page 2 = sample 01 page 3 (no reference annotation available); page 3 = sample 07 page 1 XFUND entity annotations",
+        "method": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+        "formulas_expected": 0,
+        "formulas_without_latex": 0,
+        "formulas_with_latex": 0,
+        "formulas_matched": 0,
+        "formulas_missing": 0,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "status": "not_available",
+        "exact_match_rate": null,
+        "recall": null,
+        "precision": null,
+        "unavailable_reason": "Ground truth has no formula annotations"
+      },
+      "reading_order": {
+        "gt_source": "page 1 = sample 02 page 1 text layer; page 2 = sample 01 page 3 (no reference annotation available); page 3 = sample 07 page 1 XFUND entity annotations",
+        "method": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+        "gt_regions_total": 29,
+        "predicted_regions_total": 50,
+        "matched_regions": 12,
+        "status": "measured",
+        "region_match_recall": 0.41379310344827586,
+        "region_match_precision": 0.24,
+        "standard_reading_order_match_rate": 0.8181818181818182,
+        "adjacent_order_accuracy": 0.8181818181818182,
+        "pairwise_order_accuracy": 0.7878787878787878,
+        "blocks_matched": 12,
+        "pairs_expected": 66,
+        "pairs_concordant": 52,
+        "adjacent_expected": 11,
+        "adjacent_preserved": 9,
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "gt_source": "page 1 = sample 02 page 1 text layer; page 2 = sample 01 page 3 (no reference annotation available); page 3 = sample 07 page 1 XFUND entity annotations",
+        "method": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": 0.7984973327474405,
+        "bbox_precision": 0.42,
+        "bbox_recall": 0.21,
+        "bbox_f1": 0.27999999999999997,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 100,
+        "predicted_blocks": 50,
+        "matched_regions": 21,
+        "iou_sum": 16.76844398769625,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 50,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "method": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+        "document_seconds": 83.670242,
+        "page_seconds": 27.890080666666666,
+        "provider_calls": 4,
+        "escalation_count": 1,
+        "api_cost": null,
+        "cost_known": false,
+        "unknown_cost_attempts": 4,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 3
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 1222,
+          "reference_characters": 4276,
+          "matched_reference_chars": 3410,
+          "word_errors": 239,
+          "reference_words": 664
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 16,
+            "pred_tokens": 8,
+            "matched_gt": 7,
+            "matched_pred": 7
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 29,
+          "predicted_regions_total": 16,
+          "matched_regions": 12,
+          "pairs_expected": 66,
+          "pairs_concordant": 52,
+          "adjacent_expected": 11,
+          "adjacent_preserved": 9,
+          "blocks_matched": 12
+        },
+        "coordinate": {
+          "expected_regions": 29,
+          "predicted_blocks": 16,
+          "matched_regions": 12,
+          "iou_sum": 10.11541834284652,
+          "out_of_bounds": 0,
+          "checked_boxes": 16
+        },
+        "performance": {
+          "provider_calls": 2,
+          "escalation_count": 1,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 2,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 3,
+        "text": {
+          "character_errors": 240,
+          "reference_characters": 575,
+          "matched_reference_chars": 423,
+          "word_errors": 51,
+          "reference_words": 71
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 0,
+          "predicted_regions_total": 34,
+          "matched_regions": 0,
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 71,
+          "predicted_blocks": 34,
+          "matched_regions": 9,
+          "iou_sum": 6.653025644849731,
+          "out_of_bounds": 0,
+          "checked_boxes": 34
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": false,
+      "has_table_structure_reference": false,
+      "has_formula_reference": false,
+      "has_formula_latex_reference": false,
+      "has_reading_order_reference": true
+    }
+  },
+  "rescored": {
+    "source": "/tmp/pr-v12/benchmark-results/ocr-test-set-v1-v12/sample-results/OCR-010/smart_routing.json",
+    "benchmark_version": "1.2.1",
+    "engine_rerun": false,
+    "note": "metrics recomputed offline from the archived V1.2 document.json"
+  }
+}

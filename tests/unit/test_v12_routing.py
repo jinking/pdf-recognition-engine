@@ -285,7 +285,16 @@ def test_invalid_result_escalates_and_preserves_all_attempts(tmp_path: Path) -> 
     assert validate_document(document) == []
 
 
-def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path) -> None:
+def test_quality_failure_without_capable_fallback_keeps_primary_and_marks_review(
+    tmp_path: Path,
+) -> None:
+    """Scenario A: MinerU text kept when only a plain-OCR fallback exists.
+
+    The formula failure requires ``formula_recognition``; ``paddle_text_ocr``
+    does not declare it, so the fallback is not called and the primary result
+    is retained for review instead of being downgraded.
+    """
+
     source = tmp_path / "math-scan.pdf"
     make_math_scan_pdf(source)
     mineru = RecordingProvider("mineru", "mineru")
@@ -301,25 +310,30 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
     page = document["pages"][0]
     preflight = document["processing"]["pages"][0]["preflight"]
     assert preflight["formula_visual_candidate_count"] >= 3
-    assert [attempt["provider"] for attempt in page["processing_attempts"]] == [
-        "mineru",
-        "paddleocr",
-    ]
-    assert page["route"] == "paddle_text_ocr"
-    assert page["processing_attempts"][0]["failure_type"] == FAILURE_QUALITY
-    assert page["processing_attempts"][0]["quality_action"] == "escalate"
-    trace = page["routing_trace"]
-    assert trace["failure_types"][FAILURE_QUALITY] >= 1
-    assert len(trace["escalations"]) == 1
-    escalation = trace["escalations"][0]
-    assert escalation["failure_type"] == FAILURE_QUALITY
-    assert escalation["from"] == "mineru_vlm"
-    assert escalation["to"] == "paddle_text_ocr"
-    assert any("formula" in reason for reason in escalation["decision_reasons"])
-    assert len(page["processing_attempts"]) == page["route_plan"]["max_attempts"]
-    # No provider is called again in a cycle.
+    assert [attempt["provider"] for attempt in page["processing_attempts"]] == ["mineru"]
+    assert page["route"] == "mineru_vlm"
     assert mineru.calls == 1
-    assert paddle.calls == 1
+    assert paddle.calls == 0
+    assert page["processing_attempts"][0]["failure_type"] == FAILURE_QUALITY
+    assert page["processing_attempts"][0]["quality_action"] == "review"
+    report = page["quality_report"]
+    assert report["recommended_action"] == "review"
+    assert report["required_capabilities"] == ["formula_recognition"]
+    assert any(
+        reason.startswith("no_capable_fallback_for:formula_recognition")
+        for reason in report["decision_reasons"]
+    )
+    trace = page["routing_trace"]
+    assert trace["escalations"] == []
+    decision = trace["escalation_decisions"][0]
+    assert decision["source_provider"] == "mineru_vlm"
+    assert decision["target_provider"] is None
+    assert decision["failure_type"] == FAILURE_QUALITY
+    assert decision["content_failure_type"] == "formula_missing"
+    assert decision["required_capability"] == "formula_recognition"
+    assert decision["target_capability"] is False
+    assert decision["decision"] == "review"
+    assert "paddle_text_ocr" in decision["decision_reason"]
     assert validate_document(document) == []
 
 

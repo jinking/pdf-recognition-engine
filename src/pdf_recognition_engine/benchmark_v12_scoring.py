@@ -8,7 +8,6 @@ from typing import Any
 from .benchmark_gt import GroundTruthPage, SampleGroundTruth
 from .benchmark_metrics import (
     BBOX_IOU_THRESHOLD,
-    bbox_iou,
     compare_tables,
     greedy_iou_matches,
     normalize_latex,
@@ -29,6 +28,15 @@ METRIC_GROUPS = (
     "coordinate",
     "performance",
 )
+METRIC_METHOD_NOTES = {
+    "text": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text",
+    "numeric": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+    "table": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+    "formula": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+    "reading_order": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+    "coordinate": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+    "performance": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+}
 
 
 def _block_text(block: Mapping[str, Any]) -> str:
@@ -150,6 +158,7 @@ def _score_tables(page: Mapping[str, Any], reference_page: GroundTruthPage) -> d
     result = {
         "tables_expected": len(reference_page.tables),
         "tables_without_structure": 0,
+        "tables_matched": 0,
         "scored_tables": 0,
         "row_correct": 0,
         "column_correct": 0,
@@ -158,28 +167,53 @@ def _score_tables(page: Mapping[str, Any], reference_page: GroundTruthPage) -> d
         "positions_correct": 0,
         "structure_complete": 0,
     }
+    # One-to-one matching: each ground-truth table is paired with at most one
+    # predicted table and vice versa.  Tables with a reference bbox are matched
+    # greedily by IoU; bbox-less reference tables consume the remaining unused
+    # predictions in document order.  A prediction is never reused.
+    with_bbox = [
+        (index, table)
+        for index, table in enumerate(reference_page.tables)
+        if table.bbox_pt
+    ]
+    matches = {
+        ref_index: pred_index
+        for ref_index, pred_index, _ in greedy_iou_matches(
+            [table.bbox_pt for _, table in with_bbox],
+            [block.get("bbox") for block in predicted_tables],
+            BBOX_IOU_THRESHOLD,
+        )
+    }
+    matched_predictions = set(matches.values())
+    used_predictions: set[int] = set(matched_predictions)
+    bbox_ref_indices = {index for index, _ in with_bbox}
+    resolved: dict[int, int | None] = {
+        ref_index: pred_index for ref_index, pred_index in matches.items()
+    }
+    unmatched_sequence = [
+        index for index in range(len(predicted_tables)) if index not in used_predictions
+    ]
+    for index, table in enumerate(reference_page.tables):
+        if index in bbox_ref_indices:
+            continue
+        resolved[index] = unmatched_sequence.pop(0) if unmatched_sequence else None
+    empty_grid = {"row_count": 0, "column_count": 0, "cells": [], "grid": {}}
     for table_index, table in enumerate(reference_page.tables):
         if not (isinstance(table.html, str) and table.html.strip()):
             result["tables_without_structure"] += 1
             continue
         reference = parse_html_table(table.html or "")
-        best_block = None
-        best_iou = 0.0
-        if table.bbox_pt:
-            for block in predicted_tables:
-                score = bbox_iou(table.bbox_pt, block.get("bbox"))
-                if score > best_iou:
-                    best_iou = score
-                    best_block = block
-        if best_block is None and table_index < len(predicted_tables):
-            best_block = predicted_tables[table_index]
-        if best_block is None:
-            comparison = compare_tables(
-                reference, {"row_count": 0, "column_count": 0, "cells": [], "grid": {}}
-            )
+        prediction_index = resolved.get(table_index)
+        if prediction_index is None:
+            comparison = compare_tables(reference, empty_grid)
         else:
-            comparison = compare_tables(reference, predicted_table(best_block.get("table")))
+            used_predictions.add(prediction_index)
+            comparison = compare_tables(
+                reference, predicted_table(predicted_tables[prediction_index].get("table"))
+            )
         result["scored_tables"] += 1
+        if prediction_index is not None:
+            result["tables_matched"] += 1
         result["row_correct"] += int(comparison["row_count_correct"])
         result["column_correct"] += int(comparison["column_count_correct"])
         result["cells_expected"] += comparison["cells_expected"]
@@ -195,36 +229,46 @@ def _score_formulas(page: Mapping[str, Any], reference_page: GroundTruthPage) ->
         for block in page.get("blocks", [])
         if isinstance(block, Mapping) and block.get("type") == "formula"
     ]
-    result = {
-        "formulas_expected": len(reference_page.formulas),
-        "formulas_without_latex": 0,
-        "formulas_matched": 0,
-        "formulas_exact": 0,
-        "formulas_structure_error": 0,
-    }
     references = [formula for formula in reference_page.formulas if not formula.ignore]
+    # Only GT formulas with LaTeX take part in exact matching; formulas whose
+    # LaTeX reference is missing are recorded and excluded from the rate, never
+    # silently dropped and never scored against fabricated references.
+    latex_references = [
+        formula for formula in references if normalize_latex(formula.latex)
+    ]
+    result = {
+        "formulas_expected": len(references),
+        "formulas_without_latex": len(references) - len(latex_references),
+        "formulas_matched": 0,
+        "formulas_missing": 0,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+    }
     predicted_boxes = [block.get("bbox") for block in predictions]
-    reference_boxes = [formula.bbox_pt for formula in references]
     matches = {
         ref_index: pred_index
         for ref_index, pred_index, _ in greedy_iou_matches(
-            reference_boxes, predicted_boxes, BBOX_IOU_THRESHOLD
+            [formula.bbox_pt for formula in latex_references],
+            predicted_boxes,
+            BBOX_IOU_THRESHOLD,
         )
     }
-    matched_predictions = set(matches.values())
+    used_predictions = set(matches.values())
     sequential_predictions = [
-        index for index in range(len(predictions)) if index not in matched_predictions
+        index for index in range(len(predictions)) if index not in used_predictions
     ]
-    for index, formula in enumerate(references):
-        if not normalize_latex(formula.latex):
-            result["formulas_without_latex"] += 1
-            continue
+    for index, formula in enumerate(latex_references):
         prediction_index = matches.get(index)
         if prediction_index is None and formula.bbox_pt is None and sequential_predictions:
             prediction_index = sequential_predictions.pop(0)
         if prediction_index is None:
+            # An unmatched reference formula is a missing formula and counts
+            # as an error; it is never skipped silently.
+            result["formulas_missing"] += 1
             continue
         result["formulas_matched"] += 1
+        used_predictions.add(prediction_index)
         formula_payload = predictions[prediction_index].get("formula")
         predicted_latex = (
             formula_payload.get("latex") if isinstance(formula_payload, Mapping) else None
@@ -232,7 +276,8 @@ def _score_formulas(page: Mapping[str, Any], reference_page: GroundTruthPage) ->
         if normalize_latex(predicted_latex) == normalize_latex(formula.latex):
             result["formulas_exact"] += 1
         else:
-            result["formulas_structure_error"] += 1
+            result["formulas_incorrect"] += 1
+    result["formulas_extra"] = len(predictions) - len(used_predictions)
     return result
 
 
@@ -249,8 +294,14 @@ def _score_reading_order(
         for block in page.get("blocks", [])
         if isinstance(block, Mapping) and isinstance(block.get("bbox"), list)
     ]
+    coverage = {
+        "gt_regions_total": len(references),
+        "predicted_regions_total": len(predictions),
+        "matched_regions": 0,
+    }
     if len(references) < 2 or not predictions:
         return {
+            **coverage,
             "blocks_matched": 0,
             "pairs_expected": 0,
             "pairs_concordant": 0,
@@ -264,8 +315,10 @@ def _score_reading_order(
     )
     matched_reference_indices = {ref_index for ref_index, _, _ in matches}
     matched_prediction_indices = {pred_index for _, pred_index, _ in matches}
+    coverage["matched_regions"] = len(matched_reference_indices)
     if len(matched_reference_indices) < 2:
         return {
+            **coverage,
             "blocks_matched": len(matched_reference_indices),
             "pairs_expected": 0,
             "pairs_concordant": 0,
@@ -293,7 +346,7 @@ def _score_reading_order(
     ]
     metrics = pairwise_order_metrics(reference_ids, predicted_ids)
     metrics["blocks_matched"] = len(matched_reference_indices)
-    return metrics
+    return {**coverage, **metrics}
 
 
 def _score_coordinates(
@@ -378,6 +431,7 @@ def _empty_page_counters() -> dict[str, Any]:
         "table": {
             "tables_expected": 0,
             "tables_without_structure": 0,
+            "tables_matched": 0,
             "scored_tables": 0,
             "row_correct": 0,
             "column_correct": 0,
@@ -390,10 +444,15 @@ def _empty_page_counters() -> dict[str, Any]:
             "formulas_expected": 0,
             "formulas_without_latex": 0,
             "formulas_matched": 0,
+            "formulas_missing": 0,
             "formulas_exact": 0,
-            "formulas_structure_error": 0,
+            "formulas_incorrect": 0,
+            "formulas_extra": 0,
         },
         "reading_order": {
+            "gt_regions_total": 0,
+            "predicted_regions_total": 0,
+            "matched_regions": 0,
             "blocks_matched": 0,
             "pairs_expected": 0,
             "pairs_concordant": 0,
@@ -451,6 +510,7 @@ def _finalize_groups(
     unavailable_reason: str | None,
     document_seconds: float | None,
     page_count: int,
+    gt_source: str | None = None,
 ) -> dict[str, Any]:
     text = counters["text"]
     reference_chars = text["reference_characters"]
@@ -474,6 +534,8 @@ def _finalize_groups(
     else:
         text_group = {
             "status": "not_available",
+            "gt_source": gt_source,
+            "method": METRIC_METHOD_NOTES["text"],
             "cer": None,
             "character_errors": None,
             "reference_characters": None,
@@ -483,13 +545,37 @@ def _finalize_groups(
             "reference_words": None,
             "unavailable_reason": unavailable_reason or "Ground truth text is unavailable",
         }
+    text_group.setdefault("gt_source", gt_source)
+    text_group.setdefault("method", METRIC_METHOD_NOTES["text"])
 
     numeric_counts = counters["numeric"]
     total_gt = sum(item.get("gt_tokens", 0) for item in numeric_counts.values())
-    total_matched = sum(item.get("matched_gt", 0) for item in numeric_counts.values())
+    total_pred = sum(item.get("pred_tokens", 0) for item in numeric_counts.values())
+    total_matched_gt = sum(item.get("matched_gt", 0) for item in numeric_counts.values())
+    total_matched_pred = sum(item.get("matched_pred", 0) for item in numeric_counts.values())
+    numeric_recall = total_matched_gt / total_gt if total_gt else None
+    numeric_precision = total_matched_pred / total_pred if total_pred else None
     numeric_group: dict[str, Any] = {
         "status": "measured" if total_gt else "not_available",
-        "numeric_field_accuracy": total_matched / total_gt if total_gt else None,
+        "gt_source": gt_source,
+        "method": METRIC_METHOD_NOTES["numeric"],
+        # ``numeric_field_accuracy`` is kept as a recall alias for V1.2
+        # report compatibility; the honest name is ``numeric_recall``.
+        "numeric_field_accuracy": numeric_recall,
+        "numeric_recall": numeric_recall,
+        "numeric_precision": numeric_precision,
+        "numeric_f1": (
+            2 * numeric_precision * numeric_recall / (numeric_precision + numeric_recall)
+            if numeric_precision is not None
+            and numeric_recall is not None
+            and numeric_precision + numeric_recall
+            else None
+        ),
+        "true_positive": total_matched_gt,
+        "false_negative": total_gt - total_matched_gt,
+        "false_positive": total_pred - total_matched_pred,
+        "gt_tokens": total_gt,
+        "pred_tokens": total_pred,
         "counts": numeric_counts,
         "unavailable_reason": (
             None
@@ -501,43 +587,63 @@ def _finalize_groups(
         item = numeric_counts.get(category, {})
         gt_tokens = item.get("gt_tokens", 0)
         pred_tokens = item.get("pred_tokens", 0)
-        numeric_group[f"{category}_accuracy"] = (
-            item.get("matched_gt", 0) / gt_tokens if gt_tokens else None
-        )
-        numeric_group[f"{category}_precision"] = (
-            item.get("matched_pred", 0) / pred_tokens if pred_tokens else None
+        category_recall = item.get("matched_gt", 0) / gt_tokens if gt_tokens else None
+        category_precision = item.get("matched_pred", 0) / pred_tokens if pred_tokens else None
+        numeric_group[f"{category}_accuracy"] = category_recall
+        numeric_group[f"{category}_precision"] = category_precision
+        numeric_group[f"{category}_f1"] = (
+            2 * category_precision * category_recall / (category_precision + category_recall)
+            if category_precision is not None
+            and category_recall is not None
+            and category_precision + category_recall
+            else None
         )
 
     table = counters["table"]
     scored_tables = table["scored_tables"]
+    table_common = {
+        "gt_source": gt_source,
+        "method": METRIC_METHOD_NOTES["table"],
+        "tables_expected": table["tables_expected"],
+        "tables_matched": table["tables_matched"],
+        "tables_scored": scored_tables,
+        "tables_without_structure": table["tables_without_structure"],
+    }
     if table["tables_expected"] == 0:
         table_group = {
+            **table_common,
+            "tables_expected": 0,
             "status": "not_available",
+            "table_match_rate": None,
             "row_count_accuracy": None,
             "column_count_accuracy": None,
             "cell_recognition_accuracy": None,
             "cell_position_match_rate": None,
             "structure_complete_rate": None,
-            "tables_expected": 0,
-            "tables_without_structure": 0,
             "unavailable_reason": unavailable_reason or "Ground truth has no table annotations",
         }
     elif scored_tables == 0:
         table_group = {
+            **table_common,
             "status": "not_available",
+            "table_match_rate": None,
             "row_count_accuracy": None,
             "column_count_accuracy": None,
             "cell_recognition_accuracy": None,
             "cell_position_match_rate": None,
             "structure_complete_rate": None,
-            "tables_expected": table["tables_expected"],
-            "tables_without_structure": table["tables_without_structure"],
             "unavailable_reason": "Ground truth table structure (HTML) is unavailable",
         }
     else:
         cells_expected = table["cells_expected"]
+        # ``partial``: only part of the GT tables carry scorable HTML
+        # structure, so the rates cover that subset and must not be presented
+        # as if they described every annotated table.
+        status = "partial" if table["tables_without_structure"] else "measured"
         table_group = {
-            "status": "measured",
+            **table_common,
+            "status": status,
+            "table_match_rate": table["tables_matched"] / scored_tables,
             "row_count_accuracy": table["row_correct"] / scored_tables,
             "column_count_accuracy": table["column_correct"] / scored_tables,
             "cell_recognition_accuracy": (
@@ -547,9 +653,6 @@ def _finalize_groups(
                 table["positions_correct"] / cells_expected if cells_expected else None
             ),
             "structure_complete_rate": table["structure_complete"] / scored_tables,
-            "tables_expected": table["tables_expected"],
-            "tables_scored": scored_tables,
-            "tables_without_structure": table["tables_without_structure"],
             "row_count_correct": table["row_correct"],
             "column_count_correct": table["column_correct"],
             "cells_expected": table["cells_expected"],
@@ -562,52 +665,137 @@ def _finalize_groups(
     formula = counters["formula"]
     formula_expected = formula["formulas_expected"]
     latex_expected = formula_expected - formula["formulas_without_latex"]
-    if formula_expected == 0 or latex_expected <= 0:
+    matched = formula["formulas_matched"]
+    exact = formula["formulas_exact"]
+    incorrect = formula["formulas_incorrect"]
+    formula_common = {
+        "gt_source": gt_source,
+        "method": METRIC_METHOD_NOTES["formula"],
+        "formulas_expected": formula_expected,
+        "formulas_without_latex": formula["formulas_without_latex"],
+        "formulas_with_latex": latex_expected,
+        "formulas_matched": matched,
+        "formulas_missing": formula["formulas_missing"],
+        "formulas_exact": exact,
+        "formulas_incorrect": incorrect,
+        "formulas_extra": formula["formulas_extra"],
+    }
+    if formula_expected == 0:
         formula_group = {
+            **formula_common,
             "status": "not_available",
             "exact_match_rate": None,
-            "structure_error_rate": None,
-            "formulas_expected": formula_expected,
-            "formulas_without_latex": formula["formulas_without_latex"],
+            "recall": None,
+            "precision": None,
             "unavailable_reason": (
-                unavailable_reason
-                or "Ground truth formula LaTeX reference is unavailable"
+                unavailable_reason or "Ground truth has no formula annotations"
+            ),
+        }
+    elif latex_expected <= 0:
+        # GT formulas exist but none carries LaTeX: exact matching cannot be
+        # computed and a zero is never fabricated to rank engines.
+        formula_group = {
+            **formula_common,
+            "status": "partial",
+            "exact_match_rate": None,
+            "recall": None,
+            "precision": None,
+            "unavailable_reason": (
+                unavailable_reason or "Ground truth formulas have no LaTeX reference"
             ),
         }
     else:
+        formula_precision = exact / matched if matched else None
         formula_group = {
+            **formula_common,
             "status": "measured",
-            "exact_match_rate": formula["formulas_exact"] / latex_expected,
-            "structure_error_rate": formula["formulas_structure_error"] / latex_expected,
-            "formulas_expected": formula_expected,
-            "formulas_with_latex": latex_expected,
-            "formulas_matched": formula["formulas_matched"],
-            "formulas_exact": formula["formulas_exact"],
-            "formulas_structure_error": formula["formulas_structure_error"],
+            "exact_match_rate": exact / latex_expected,
+            "recall": matched / latex_expected,
+            "precision": formula_precision,
+            "structure_error_rate": incorrect / latex_expected,
             "unavailable_reason": None,
         }
 
     reading = counters["reading_order"]
-    if reading["blocks_matched"] < 2 or reading["pairs_expected"] == 0:
+    reading_common = {
+        "gt_source": gt_source,
+        "method": METRIC_METHOD_NOTES["reading_order"],
+        "gt_regions_total": reading["gt_regions_total"],
+        "predicted_regions_total": reading["predicted_regions_total"],
+        "matched_regions": reading["matched_regions"],
+    }
+    if reading["gt_regions_total"] and reading["matched_regions"] == 0:
+        # Reference regions exist but none matched a prediction: the order
+        # cannot be evaluated and coverage recall is honestly zero, while the
+        # order metrics themselves stay not_available.
         reading_group = {
+            **reading_common,
             "status": "not_available",
+            "region_match_recall": 0.0,
+            "region_match_precision": None,
             "standard_reading_order_match_rate": None,
+            "adjacent_order_accuracy": None,
             "pairwise_order_accuracy": None,
             "blocks_matched": reading["blocks_matched"],
+            "pairs_expected": 0,
+            "pairs_concordant": 0,
+            "adjacent_expected": 0,
+            "adjacent_preserved": 0,
+            "unavailable_reason": (
+                unavailable_reason
+                or "No predicted region matched a ground-truth reading-order region"
+            ),
+        }
+    elif reading["matched_regions"] < 2 or reading["pairs_expected"] == 0:
+        reading_group = {
+            **reading_common,
+            "status": "not_available",
+            "region_match_recall": (
+                reading["matched_regions"] / reading["gt_regions_total"]
+                if reading["gt_regions_total"]
+                else None
+            ),
+            "region_match_precision": (
+                reading["matched_regions"] / reading["predicted_regions_total"]
+                if reading["predicted_regions_total"]
+                else None
+            ),
+            "standard_reading_order_match_rate": None,
+            "adjacent_order_accuracy": None,
+            "pairwise_order_accuracy": None,
+            "blocks_matched": reading["blocks_matched"],
+            "pairs_expected": 0,
+            "pairs_concordant": 0,
+            "adjacent_expected": 0,
+            "adjacent_preserved": 0,
             "unavailable_reason": (
                 unavailable_reason
                 or "Insufficient matched blocks to evaluate reading order"
             ),
         }
     else:
+        adjacent_rate = (
+            reading["adjacent_preserved"] / reading["adjacent_expected"]
+            if reading["adjacent_expected"]
+            else None
+        )
+        pairwise_rate = reading["pairs_concordant"] / reading["pairs_expected"]
         reading_group = {
+            **reading_common,
             "status": "measured",
-            "standard_reading_order_match_rate": (
-                reading["adjacent_preserved"] / reading["adjacent_expected"]
-                if reading["adjacent_expected"]
+            "region_match_recall": (
+                reading["matched_regions"] / reading["gt_regions_total"]
+                if reading["gt_regions_total"]
                 else None
             ),
-            "pairwise_order_accuracy": reading["pairs_concordant"] / reading["pairs_expected"],
+            "region_match_precision": (
+                reading["matched_regions"] / reading["predicted_regions_total"]
+                if reading["predicted_regions_total"]
+                else None
+            ),
+            "standard_reading_order_match_rate": adjacent_rate,
+            "adjacent_order_accuracy": adjacent_rate,
+            "pairwise_order_accuracy": pairwise_rate,
             "blocks_matched": reading["blocks_matched"],
             "pairs_expected": reading["pairs_expected"],
             "pairs_concordant": reading["pairs_concordant"],
@@ -623,6 +811,8 @@ def _finalize_groups(
     if expected_regions == 0:
         coordinate_group = {
             "status": "not_available",
+            "gt_source": gt_source,
+            "method": METRIC_METHOD_NOTES["coordinate"],
             "bbox_mean_iou": None,
             "bbox_precision": None,
             "bbox_recall": None,
@@ -642,6 +832,8 @@ def _finalize_groups(
         recall = matched_regions / expected_regions
         coordinate_group = {
             "status": "measured",
+            "gt_source": gt_source,
+            "method": METRIC_METHOD_NOTES["coordinate"],
             "iou_threshold": BBOX_IOU_THRESHOLD,
             "bbox_mean_iou": (
                 coordinate["iou_sum"] / matched_regions if matched_regions else None
@@ -671,6 +863,7 @@ def _finalize_groups(
     pages = performance["pages"] or page_count or 0
     performance_group = {
         "status": "measured",
+        "method": METRIC_METHOD_NOTES["performance"],
         "document_seconds": document_seconds,
         "page_seconds": (document_seconds / pages) if document_seconds is not None and pages else None,
         "provider_calls": performance["provider_calls"],
@@ -768,6 +961,7 @@ def score_sample(
         unavailable_reason=unavailable_reason,
         document_seconds=duration_seconds,
         page_count=pages_attempted or len(predicted_pages),
+        gt_source=ground_truth.gt_source,
     )
     has_scored = bool(pages_scored)
     return {

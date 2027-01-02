@@ -1,0 +1,295 @@
+{
+  "sample_id": "OCR-009",
+  "category": "rotated_layout",
+  "mode": "paddle_only",
+  "duration_seconds": 66.984511,
+  "error_type": null,
+  "ground_truth_status": "partial",
+  "engine": {
+    "document_id": "doc_d67ed4af24e3dd9e4eb0",
+    "document_status": "completed",
+    "page_count": 1,
+    "routes": {
+      "paddle_text_ocr": 1
+    },
+    "pages_completed": 1,
+    "pages_partial": 0,
+    "pages_failed": 0,
+    "provider_calls": 1,
+    "escalation_count": 0,
+    "pages_needing_review": 0,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 1,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-009",
+    "ground_truth_status": "partial",
+    "ground_truth_coverage": "block-level annotations of the source page; polygons were rotated analytically (x, y) -> (src_h - y, x) and have NOT been re-verified against the rotated image",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 0.8699596774193549,
+        "character_errors": 1726,
+        "reference_characters": 1984,
+        "text_completeness": 0.23487903225806453,
+        "wer": 1.2818181818181817,
+        "word_errors": 423,
+        "reference_words": 330,
+        "matched_reference_chars": 466,
+        "unavailable_reason": null,
+        "gt_source": "OmniDocBench demo annotation of the source page, transformed onto the 90 deg clockwise rotated derivative",
+        "method": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text"
+      },
+      "numeric": {
+        "status": "measured",
+        "gt_source": "OmniDocBench demo annotation of the source page, transformed onto the 90 deg clockwise rotated derivative",
+        "method": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+        "numeric_field_accuracy": 0.0,
+        "numeric_recall": 0.0,
+        "numeric_precision": 0.0,
+        "numeric_f1": null,
+        "true_positive": 0,
+        "false_negative": 1,
+        "false_positive": 3,
+        "gt_tokens": 1,
+        "pred_tokens": 3,
+        "counts": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 1,
+            "pred_tokens": 3,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "unavailable_reason": null,
+        "date_accuracy": null,
+        "date_precision": null,
+        "date_f1": null,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": 0.0,
+        "identifier_precision": 0.0,
+        "identifier_f1": null
+      },
+      "table": {
+        "gt_source": "OmniDocBench demo annotation of the source page, transformed onto the 90 deg clockwise rotated derivative",
+        "method": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+        "tables_expected": 0,
+        "tables_matched": 0,
+        "tables_scored": 0,
+        "tables_without_structure": 0,
+        "status": "not_available",
+        "table_match_rate": null,
+        "row_count_accuracy": null,
+        "column_count_accuracy": null,
+        "cell_recognition_accuracy": null,
+        "cell_position_match_rate": null,
+        "structure_complete_rate": null,
+        "unavailable_reason": "Ground truth has no table annotations"
+      },
+      "formula": {
+        "gt_source": "OmniDocBench demo annotation of the source page, transformed onto the 90 deg clockwise rotated derivative",
+        "method": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+        "formulas_expected": 24,
+        "formulas_without_latex": 12,
+        "formulas_with_latex": 12,
+        "formulas_matched": 0,
+        "formulas_missing": 12,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "status": "measured",
+        "exact_match_rate": 0.0,
+        "recall": 0.0,
+        "precision": null,
+        "structure_error_rate": 0.0,
+        "unavailable_reason": null
+      },
+      "reading_order": {
+        "gt_source": "OmniDocBench demo annotation of the source page, transformed onto the 90 deg clockwise rotated derivative",
+        "method": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+        "gt_regions_total": 12,
+        "predicted_regions_total": 47,
+        "matched_regions": 8,
+        "status": "measured",
+        "region_match_recall": 0.6666666666666666,
+        "region_match_precision": 0.1702127659574468,
+        "standard_reading_order_match_rate": 0.0,
+        "adjacent_order_accuracy": 0.0,
+        "pairwise_order_accuracy": 0.0,
+        "blocks_matched": 8,
+        "pairs_expected": 28,
+        "pairs_concordant": 0,
+        "adjacent_expected": 7,
+        "adjacent_preserved": 0,
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "gt_source": "OmniDocBench demo annotation of the source page, transformed onto the 90 deg clockwise rotated derivative",
+        "method": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": 0.7687701226030124,
+        "bbox_precision": 0.6808510638297872,
+        "bbox_recall": 0.8421052631578947,
+        "bbox_f1": 0.7529411764705882,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 38,
+        "predicted_blocks": 47,
+        "matched_regions": 32,
+        "iou_sum": 24.600643923296396,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 47,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "method": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+        "document_seconds": 66.984511,
+        "page_seconds": 66.984511,
+        "provider_calls": 1,
+        "escalation_count": 0,
+        "api_cost": null,
+        "cost_known": false,
+        "unknown_cost_attempts": 1,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 1
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 1726,
+          "reference_characters": 1984,
+          "matched_reference_chars": 466,
+          "word_errors": 423,
+          "reference_words": 330
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 1,
+            "pred_tokens": 3,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 24,
+          "formulas_without_latex": 12,
+          "formulas_matched": 0,
+          "formulas_missing": 12,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 12,
+          "predicted_regions_total": 47,
+          "matched_regions": 8,
+          "pairs_expected": 28,
+          "pairs_concordant": 0,
+          "adjacent_expected": 7,
+          "adjacent_preserved": 0,
+          "blocks_matched": 8
+        },
+        "coordinate": {
+          "expected_regions": 38,
+          "predicted_blocks": 47,
+          "matched_regions": 32,
+          "iou_sum": 24.600643923296396,
+          "out_of_bounds": 0,
+          "checked_boxes": 47
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": false,
+      "has_table_structure_reference": false,
+      "has_formula_reference": true,
+      "has_formula_latex_reference": true,
+      "has_reading_order_reference": true
+    }
+  },
+  "rescored": {
+    "source": "/tmp/pr-v12/benchmark-results/ocr-test-set-v1-v12/sample-results/OCR-009/paddle_only.json",
+    "benchmark_version": "1.2.1",
+    "engine_rerun": false,
+    "note": "metrics recomputed offline from the archived V1.2 document.json"
+  }
+}

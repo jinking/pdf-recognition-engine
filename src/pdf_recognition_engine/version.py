@@ -26,7 +26,7 @@ this module.
 
 from __future__ import annotations
 
-ENGINE_VERSION = "1.2.0"
+ENGINE_VERSION = "1.2.1"
 SCHEMA_VERSION = "1.2.0"
 MANIFEST_VERSION = "1.2.0"
 

@@ -1,0 +1,99 @@
+{
+  "benchmark_version": "1.2.1",
+  "generated_at": "2027-01-02T09:37:49.690756Z",
+  "modes_compared": [
+    "native_only",
+    "paddle_only",
+    "mineru_only"
+  ],
+  "comparisons": {
+    "text": {
+      "capability": "text",
+      "metric": "cer",
+      "preference": "lower_is_better",
+      "values": {
+        "native_only": 0.6854837649965178,
+        "paddle_only": 0.7052732552791685,
+        "mineru_only": 0.34512030065307947
+      },
+      "best_mode": "mineru_only",
+      "best_value": 0.34512030065307947,
+      "tie": false,
+      "tie_note": null
+    },
+    "table": {
+      "capability": "table",
+      "metric": "cell_recognition_accuracy",
+      "preference": "higher_is_better",
+      "values": {
+        "native_only": 0.0,
+        "paddle_only": 0.0,
+        "mineru_only": 0.5350877192982456
+      },
+      "best_mode": "mineru_only",
+      "best_value": 0.5350877192982456,
+      "tie": false,
+      "tie_note": null
+    },
+    "formula": {
+      "capability": "formula",
+      "metric": "exact_match_rate",
+      "preference": "higher_is_better",
+      "values": {
+        "native_only": 0.0,
+        "paddle_only": 0.0,
+        "mineru_only": 0.0
+      },
+      "best_mode": null,
+      "best_value": null,
+      "tie": true,
+      "tie_note": "All measured values are equal, so no best engine can be selected from this metric."
+    },
+    "reading_order": {
+      "capability": "reading_order",
+      "metric": "pairwise_order_accuracy",
+      "preference": "higher_is_better",
+      "values": {
+        "native_only": 0.7634180790960452,
+        "paddle_only": 0.6876281613123718,
+        "mineru_only": 1.0
+      },
+      "best_mode": "mineru_only",
+      "best_value": 1.0,
+      "tie": false,
+      "tie_note": null
+    },
+    "coordinate": {
+      "capability": "coordinate",
+      "metric": "bbox_f1",
+      "preference": "higher_is_better",
+      "values": {
+        "native_only": 0.3323529411764706,
+        "paddle_only": 0.23567617722106238,
+        "mineru_only": 0.23427109974424554
+      },
+      "best_mode": "native_only",
+      "best_value": 0.3323529411764706,
+      "tie": false,
+      "tie_note": null
+    },
+    "performance": {
+      "capability": "performance",
+      "metric": "page_seconds",
+      "preference": "lower_is_better",
+      "values": {
+        "native_only": 2.518806225806452,
+        "paddle_only": 30.53520512903226,
+        "mineru_only": 22.76699706451613
+      },
+      "best_mode": "native_only",
+      "best_value": 2.518806225806452,
+      "tie": false,
+      "tie_note": null
+    }
+  },
+  "notes": [
+    "Values are pooled only over samples with applicable ground truth in each mode.",
+    "null means the metric could not be computed from the available annotations and is never replaced by provider confidence."
+  ]
+}

@@ -1,0 +1,1129 @@
+{
+  "benchmark_version": "1.2.1",
+  "routing_rules_version": "1.5.0",
+  "generated_at": "2027-01-02T09:37:49.690953Z",
+  "smart_routing": {
+    "samples": 10,
+    "route_distribution": {
+      "mineru_vlm": 9,
+      "paddle_text_ocr": 9,
+      "paddle_structure": 5,
+      "native_pdf": 6,
+      "mixed": 2
+    },
+    "escalation_count": 15,
+    "failure_type_totals": {
+      "transport_or_service": 0,
+      "invalid_result": 0,
+      "quality_below_bar": 30
+    },
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "samples_measured": 8,
+        "cer": 0.6391374620570032,
+        "character_errors": 48639,
+        "reference_characters": 76101,
+        "text_completeness": 0.6614761961078041,
+        "wer": 0.7449422557129987,
+        "word_errors": 9095,
+        "reference_words": 12209,
+        "method": "normalized (NFC, whitespace-collapsed) Levenshtein CER; WER on whitespace tokens; text completeness from matched reference characters",
+        "unavailable_reason": null
+      },
+      "numeric": {
+        "status": "measured",
+        "samples_measured": 7,
+        "numeric_field_accuracy": 0.4073107049608355,
+        "numeric_recall": 0.4073107049608355,
+        "numeric_precision": 0.7647058823529411,
+        "numeric_f1": 0.5315161839863713,
+        "true_positive": 156,
+        "false_negative": 227,
+        "false_positive": 48,
+        "gt_tokens": 383,
+        "pred_tokens": 204,
+        "counts": {
+          "date": {
+            "gt_tokens": 4,
+            "pred_tokens": 3,
+            "matched_gt": 2,
+            "matched_pred": 2
+          },
+          "amount": {
+            "gt_tokens": 6,
+            "pred_tokens": 5,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 373,
+            "pred_tokens": 196,
+            "matched_gt": 154,
+            "matched_pred": 154
+          }
+        },
+        "method": "date/amount/identifier regex tokens extracted from reference text blocks and matched against predicted text tokens",
+        "unavailable_reason": null,
+        "date_accuracy": 0.5,
+        "date_precision": 0.6666666666666666,
+        "date_f1": 0.5714285714285715,
+        "amount_accuracy": 0.0,
+        "amount_precision": 0.0,
+        "amount_f1": null,
+        "identifier_accuracy": 0.4128686327077748,
+        "identifier_precision": 0.7857142857142857,
+        "identifier_f1": 0.5413005272407733
+      },
+      "table": {
+        "status": "measured",
+        "samples_measured": 2,
+        "tables_expected": 3,
+        "tables_matched": 2,
+        "table_match_rate": 0.6666666666666666,
+        "tables_scored": 3,
+        "row_count_accuracy": 0.6666666666666666,
+        "column_count_accuracy": 0.6666666666666666,
+        "cell_recognition_accuracy": 0.35964912280701755,
+        "cell_position_match_rate": 0.35964912280701755,
+        "structure_complete_rate": 0.3333333333333333,
+        "method": "reference HTML table grids (rowspan/colspan expanded) compared with predicted table grids; row/column counts, cell text, cell position, structural completeness",
+        "unavailable_reason": null
+      },
+      "formula": {
+        "status": "measured",
+        "samples_measured": 2,
+        "formulas_expected": 115,
+        "formulas_with_latex": 17,
+        "formulas_matched": 0,
+        "formulas_missing": 17,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "exact_match_rate": 0.0,
+        "recall": 0.0,
+        "precision": null,
+        "structure_error_rate": 0.0,
+        "method": "reference LaTeX compared with predicted formula LaTeX on bbox-matched formula blocks; normalized whitespace and $ delimiters",
+        "unavailable_reason": null
+      },
+      "reading_order": {
+        "status": "measured",
+        "samples_measured": 6,
+        "gt_regions_total": 641,
+        "predicted_regions_total": 656,
+        "matched_regions": 283,
+        "region_match_recall": 0.4414976599063963,
+        "region_match_precision": 0.43140243902439024,
+        "standard_reading_order_match_rate": 0.8981132075471698,
+        "adjacent_order_accuracy": 0.8981132075471698,
+        "pairwise_order_accuracy": 0.7696228338430173,
+        "pairs_evaluated": 2943,
+        "method": "bbox-matched blocks: adjacent reference pairs preserved (standard) and all-pairs concordance (pairwise)",
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "samples_measured": 9,
+        "bbox_mean_iou": 0.8662389091298557,
+        "bbox_precision": 0.42256410256410254,
+        "bbox_recall": 0.2602653190145294,
+        "bbox_f1": 0.3221266614542611,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 1583,
+        "predicted_blocks": 975,
+        "matched_regions": 412,
+        "method": "type-agnostic greedy one-to-one bbox IoU >= 0.5 matching; out-of-bounds measured against page bounds",
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "samples_measured": 10,
+        "documents": 10,
+        "pages": 31,
+        "total_document_seconds": 747.183079,
+        "document_seconds": 74.7183079,
+        "page_seconds": 24.102679967741935,
+        "provider_calls": 38,
+        "provider_calls_per_document": 3.8,
+        "api_cost": null,
+        "cost_known": false,
+        "escalation_count": 15,
+        "escalations_per_document": 1.5,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "method": "wall clock seconds per document/page, provider (non-native) attempt calls, API cost when reported by providers, escalation count, cache hits"
+      }
+    }
+  },
+  "single_engine_metrics": {
+    "native_only": {
+      "text": {
+        "status": "measured",
+        "samples_measured": 8,
+        "cer": 0.6854837649965178,
+        "character_errors": 52166,
+        "reference_characters": 76101,
+        "text_completeness": 0.49446130799858085,
+        "wer": 0.7705790810058154,
+        "word_errors": 9408,
+        "reference_words": 12209,
+        "method": "normalized (NFC, whitespace-collapsed) Levenshtein CER; WER on whitespace tokens; text completeness from matched reference characters",
+        "unavailable_reason": null
+      },
+      "numeric": {
+        "status": "measured",
+        "samples_measured": 7,
+        "numeric_field_accuracy": 0.5848563968668408,
+        "numeric_recall": 0.5848563968668408,
+        "numeric_precision": 1.0,
+        "numeric_f1": 0.7380560131795717,
+        "true_positive": 224,
+        "false_negative": 159,
+        "false_positive": 0,
+        "gt_tokens": 383,
+        "pred_tokens": 224,
+        "counts": {
+          "date": {
+            "gt_tokens": 4,
+            "pred_tokens": 1,
+            "matched_gt": 1,
+            "matched_pred": 1
+          },
+          "amount": {
+            "gt_tokens": 6,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 373,
+            "pred_tokens": 223,
+            "matched_gt": 223,
+            "matched_pred": 223
+          }
+        },
+        "method": "date/amount/identifier regex tokens extracted from reference text blocks and matched against predicted text tokens",
+        "unavailable_reason": null,
+        "date_accuracy": 0.25,
+        "date_precision": 1.0,
+        "date_f1": 0.4,
+        "amount_accuracy": 0.0,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": 0.5978552278820375,
+        "identifier_precision": 1.0,
+        "identifier_f1": 0.7483221476510067
+      },
+      "table": {
+        "status": "measured",
+        "samples_measured": 2,
+        "tables_expected": 3,
+        "tables_matched": 0,
+        "table_match_rate": 0.0,
+        "tables_scored": 3,
+        "row_count_accuracy": 0.0,
+        "column_count_accuracy": 0.0,
+        "cell_recognition_accuracy": 0.0,
+        "cell_position_match_rate": 0.0,
+        "structure_complete_rate": 0.0,
+        "method": "reference HTML table grids (rowspan/colspan expanded) compared with predicted table grids; row/column counts, cell text, cell position, structural completeness",
+        "unavailable_reason": null
+      },
+      "formula": {
+        "status": "measured",
+        "samples_measured": 2,
+        "formulas_expected": 115,
+        "formulas_with_latex": 17,
+        "formulas_matched": 0,
+        "formulas_missing": 17,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 7,
+        "exact_match_rate": 0.0,
+        "recall": 0.0,
+        "precision": null,
+        "structure_error_rate": 0.0,
+        "method": "reference LaTeX compared with predicted formula LaTeX on bbox-matched formula blocks; normalized whitespace and $ delimiters",
+        "unavailable_reason": null
+      },
+      "reading_order": {
+        "status": "measured",
+        "samples_measured": 2,
+        "gt_regions_total": 564,
+        "predicted_regions_total": 357,
+        "matched_regions": 339,
+        "region_match_recall": 0.601063829787234,
+        "region_match_precision": 0.9495798319327731,
+        "standard_reading_order_match_rate": 0.8619631901840491,
+        "adjacent_order_accuracy": 0.8619631901840491,
+        "pairwise_order_accuracy": 0.7634180790960452,
+        "pairs_evaluated": 5664,
+        "method": "bbox-matched blocks: adjacent reference pairs preserved (standard) and all-pairs concordance (pairwise)",
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "samples_measured": 9,
+        "bbox_mean_iou": 0.99333851555701,
+        "bbox_precision": 0.7417943107221007,
+        "bbox_recall": 0.21415034744156664,
+        "bbox_f1": 0.3323529411764706,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 1583,
+        "predicted_blocks": 457,
+        "matched_regions": 339,
+        "method": "type-agnostic greedy one-to-one bbox IoU >= 0.5 matching; out-of-bounds measured against page bounds",
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "samples_measured": 10,
+        "documents": 10,
+        "pages": 31,
+        "total_document_seconds": 78.082993,
+        "document_seconds": 7.8082993,
+        "page_seconds": 2.518806225806452,
+        "provider_calls": 0,
+        "provider_calls_per_document": 0.0,
+        "api_cost": 0.0,
+        "cost_known": true,
+        "escalation_count": 0,
+        "escalations_per_document": 0.0,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "method": "wall clock seconds per document/page, provider (non-native) attempt calls, API cost when reported by providers, escalation count, cache hits"
+      }
+    },
+    "paddle_only": {
+      "text": {
+        "status": "measured",
+        "samples_measured": 8,
+        "cer": 0.7052732552791685,
+        "character_errors": 53672,
+        "reference_characters": 76101,
+        "text_completeness": 0.5348681357669413,
+        "wer": 0.8688672290932918,
+        "word_errors": 10608,
+        "reference_words": 12209,
+        "method": "normalized (NFC, whitespace-collapsed) Levenshtein CER; WER on whitespace tokens; text completeness from matched reference characters",
+        "unavailable_reason": null
+      },
+      "numeric": {
+        "status": "measured",
+        "samples_measured": 7,
+        "numeric_field_accuracy": 0.7806788511749347,
+        "numeric_recall": 0.7806788511749347,
+        "numeric_precision": 0.9256965944272446,
+        "numeric_f1": 0.8470254957507083,
+        "true_positive": 299,
+        "false_negative": 84,
+        "false_positive": 24,
+        "gt_tokens": 383,
+        "pred_tokens": 323,
+        "counts": {
+          "date": {
+            "gt_tokens": 4,
+            "pred_tokens": 3,
+            "matched_gt": 2,
+            "matched_pred": 2
+          },
+          "amount": {
+            "gt_tokens": 6,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 373,
+            "pred_tokens": 320,
+            "matched_gt": 297,
+            "matched_pred": 297
+          }
+        },
+        "method": "date/amount/identifier regex tokens extracted from reference text blocks and matched against predicted text tokens",
+        "unavailable_reason": null,
+        "date_accuracy": 0.5,
+        "date_precision": 0.6666666666666666,
+        "date_f1": 0.5714285714285715,
+        "amount_accuracy": 0.0,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": 0.7962466487935657,
+        "identifier_precision": 0.928125,
+        "identifier_f1": 0.8571428571428571
+      },
+      "table": {
+        "status": "measured",
+        "samples_measured": 2,
+        "tables_expected": 3,
+        "tables_matched": 0,
+        "table_match_rate": 0.0,
+        "tables_scored": 3,
+        "row_count_accuracy": 0.0,
+        "column_count_accuracy": 0.0,
+        "cell_recognition_accuracy": 0.0,
+        "cell_position_match_rate": 0.0,
+        "structure_complete_rate": 0.0,
+        "method": "reference HTML table grids (rowspan/colspan expanded) compared with predicted table grids; row/column counts, cell text, cell position, structural completeness",
+        "unavailable_reason": null
+      },
+      "formula": {
+        "status": "measured",
+        "samples_measured": 2,
+        "formulas_expected": 115,
+        "formulas_with_latex": 17,
+        "formulas_matched": 0,
+        "formulas_missing": 17,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "exact_match_rate": 0.0,
+        "recall": 0.0,
+        "precision": null,
+        "structure_error_rate": 0.0,
+        "method": "reference LaTeX compared with predicted formula LaTeX on bbox-matched formula blocks; normalized whitespace and $ delimiters",
+        "unavailable_reason": null
+      },
+      "reading_order": {
+        "status": "measured",
+        "samples_measured": 6,
+        "gt_regions_total": 641,
+        "predicted_regions_total": 2006,
+        "matched_regions": 200,
+        "region_match_recall": 0.31201248049922,
+        "region_match_precision": 0.09970089730807577,
+        "standard_reading_order_match_rate": 0.7759562841530054,
+        "adjacent_order_accuracy": 0.7759562841530054,
+        "pairwise_order_accuracy": 0.6876281613123718,
+        "pairs_evaluated": 2926,
+        "method": "bbox-matched blocks: adjacent reference pairs preserved (standard) and all-pairs concordance (pairwise)",
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "samples_measured": 9,
+        "bbox_mean_iou": 0.6816830541290478,
+        "bbox_precision": 0.18621700879765396,
+        "bbox_recall": 0.32090966519267217,
+        "bbox_f1": 0.23567617722106238,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 1583,
+        "predicted_blocks": 2728,
+        "matched_regions": 508,
+        "method": "type-agnostic greedy one-to-one bbox IoU >= 0.5 matching; out-of-bounds measured against page bounds",
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "samples_measured": 10,
+        "documents": 10,
+        "pages": 31,
+        "total_document_seconds": 946.591359,
+        "document_seconds": 94.6591359,
+        "page_seconds": 30.53520512903226,
+        "provider_calls": 31,
+        "provider_calls_per_document": 3.1,
+        "api_cost": null,
+        "cost_known": false,
+        "escalation_count": 0,
+        "escalations_per_document": 0.0,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "method": "wall clock seconds per document/page, provider (non-native) attempt calls, API cost when reported by providers, escalation count, cache hits"
+      }
+    },
+    "mineru_only": {
+      "text": {
+        "status": "measured",
+        "samples_measured": 8,
+        "cer": 0.34512030065307947,
+        "character_errors": 26264,
+        "reference_characters": 76101,
+        "text_completeness": 0.6957858635234754,
+        "wer": 0.42820869850110577,
+        "word_errors": 5228,
+        "reference_words": 12209,
+        "method": "normalized (NFC, whitespace-collapsed) Levenshtein CER; WER on whitespace tokens; text completeness from matched reference characters",
+        "unavailable_reason": null
+      },
+      "numeric": {
+        "status": "measured",
+        "samples_measured": 7,
+        "numeric_field_accuracy": 0.3002610966057441,
+        "numeric_recall": 0.3002610966057441,
+        "numeric_precision": 0.696969696969697,
+        "numeric_f1": 0.4197080291970803,
+        "true_positive": 115,
+        "false_negative": 268,
+        "false_positive": 50,
+        "gt_tokens": 383,
+        "pred_tokens": 165,
+        "counts": {
+          "date": {
+            "gt_tokens": 4,
+            "pred_tokens": 1,
+            "matched_gt": 1,
+            "matched_pred": 1
+          },
+          "amount": {
+            "gt_tokens": 6,
+            "pred_tokens": 40,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 373,
+            "pred_tokens": 124,
+            "matched_gt": 114,
+            "matched_pred": 114
+          }
+        },
+        "method": "date/amount/identifier regex tokens extracted from reference text blocks and matched against predicted text tokens",
+        "unavailable_reason": null,
+        "date_accuracy": 0.25,
+        "date_precision": 1.0,
+        "date_f1": 0.4,
+        "amount_accuracy": 0.0,
+        "amount_precision": 0.0,
+        "amount_f1": null,
+        "identifier_accuracy": 0.30563002680965146,
+        "identifier_precision": 0.9193548387096774,
+        "identifier_f1": 0.4587525150905433
+      },
+      "table": {
+        "status": "measured",
+        "samples_measured": 2,
+        "tables_expected": 3,
+        "tables_matched": 3,
+        "table_match_rate": 1.0,
+        "tables_scored": 3,
+        "row_count_accuracy": 1.0,
+        "column_count_accuracy": 1.0,
+        "cell_recognition_accuracy": 0.5350877192982456,
+        "cell_position_match_rate": 0.5087719298245614,
+        "structure_complete_rate": 0.3333333333333333,
+        "method": "reference HTML table grids (rowspan/colspan expanded) compared with predicted table grids; row/column counts, cell text, cell position, structural completeness",
+        "unavailable_reason": null
+      },
+      "formula": {
+        "status": "measured",
+        "samples_measured": 2,
+        "formulas_expected": 115,
+        "formulas_with_latex": 17,
+        "formulas_matched": 0,
+        "formulas_missing": 17,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "exact_match_rate": 0.0,
+        "recall": 0.0,
+        "precision": null,
+        "structure_error_rate": 0.0,
+        "method": "reference LaTeX compared with predicted formula LaTeX on bbox-matched formula blocks; normalized whitespace and $ delimiters",
+        "unavailable_reason": null
+      },
+      "reading_order": {
+        "status": "measured",
+        "samples_measured": 5,
+        "gt_regions_total": 629,
+        "predicted_regions_total": 296,
+        "matched_regions": 194,
+        "region_match_recall": 0.30842607313195547,
+        "region_match_precision": 0.6554054054054054,
+        "standard_reading_order_match_rate": 1.0,
+        "adjacent_order_accuracy": 1.0,
+        "pairwise_order_accuracy": 1.0,
+        "pairs_evaluated": 1235,
+        "method": "bbox-matched blocks: adjacent reference pairs preserved (standard) and all-pairs concordance (pairwise)",
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "samples_measured": 9,
+        "bbox_mean_iou": 0.839481611053038,
+        "bbox_precision": 0.6155913978494624,
+        "bbox_recall": 0.14466203411244472,
+        "bbox_f1": 0.23427109974424554,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 1583,
+        "predicted_blocks": 372,
+        "matched_regions": 229,
+        "method": "type-agnostic greedy one-to-one bbox IoU >= 0.5 matching; out-of-bounds measured against page bounds",
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "samples_measured": 10,
+        "documents": 10,
+        "pages": 31,
+        "total_document_seconds": 705.776909,
+        "document_seconds": 70.57769090000001,
+        "page_seconds": 22.76699706451613,
+        "provider_calls": 31,
+        "provider_calls_per_document": 3.1,
+        "api_cost": null,
+        "cost_known": false,
+        "escalation_count": 0,
+        "escalations_per_document": 0.0,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "method": "wall clock seconds per document/page, provider (non-native) attempt calls, API cost when reported by providers, escalation count, cache hits"
+      }
+    }
+  },
+  "smart_routing_vs_best_single_engine": {
+    "text": {
+      "metric": "cer",
+      "smart_routing_value": 0.6391374620570032,
+      "best_single_engine_mode": "mineru_only",
+      "best_single_engine_value": 0.34512030065307947,
+      "smart_routing_advantage": -0.2940171614039237,
+      "improved_over_best_single_engine": false
+    },
+    "table": {
+      "metric": "cell_recognition_accuracy",
+      "smart_routing_value": 0.35964912280701755,
+      "best_single_engine_mode": "mineru_only",
+      "best_single_engine_value": 0.5350877192982456,
+      "smart_routing_advantage": -0.17543859649122806,
+      "improved_over_best_single_engine": false
+    },
+    "formula": {
+      "metric": "exact_match_rate",
+      "smart_routing_value": 0.0,
+      "best_single_engine_mode": "native_only",
+      "best_single_engine_value": 0.0,
+      "smart_routing_advantage": 0.0,
+      "improved_over_best_single_engine": false
+    },
+    "reading_order": {
+      "metric": "pairwise_order_accuracy",
+      "smart_routing_value": 0.7696228338430173,
+      "best_single_engine_mode": "mineru_only",
+      "best_single_engine_value": 1.0,
+      "smart_routing_advantage": -0.23037716615698267,
+      "improved_over_best_single_engine": false
+    },
+    "coordinate": {
+      "metric": "bbox_f1",
+      "smart_routing_value": 0.3221266614542611,
+      "best_single_engine_mode": "native_only",
+      "best_single_engine_value": 0.3323529411764706,
+      "smart_routing_advantage": -0.010226279722209464,
+      "improved_over_best_single_engine": false
+    }
+  },
+  "cost_and_time": {
+    "smart_routing": {
+      "page_seconds": 24.102679967741935,
+      "provider_calls": 38,
+      "api_cost": null,
+      "cost_known": false,
+      "escalation_count": 15
+    },
+    "single_engine": {
+      "native_only": {
+        "page_seconds": 2.518806225806452,
+        "provider_calls": 0,
+        "api_cost": 0.0,
+        "cost_known": true
+      },
+      "paddle_only": {
+        "page_seconds": 30.53520512903226,
+        "provider_calls": 31,
+        "api_cost": null,
+        "cost_known": false
+      },
+      "mineru_only": {
+        "page_seconds": 22.76699706451613,
+        "provider_calls": 31,
+        "api_cost": null,
+        "cost_known": false
+      }
+    }
+  },
+  "pages_needing_review": [
+    {
+      "sample_id": "OCR-001",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 2,
+          "route": "paddle_text_ocr",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "formula: Preflight detected 9 formula candidate(s) but no formula block was recovered"
+          ],
+          "warnings": [],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        },
+        {
+          "page_number": 4,
+          "route": "paddle_text_ocr",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "formula: Preflight detected 3 formula candidate(s) but no formula block was recovered"
+          ],
+          "warnings": [],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        }
+      ]
+    },
+    {
+      "sample_id": "OCR-002",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 1,
+          "route": "paddle_structure",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "table: Preflight detected 1 table candidate(s) but no table block was recovered"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified",
+            "coordinate: 5 block(s) have no bbox"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        },
+        {
+          "page_number": 2,
+          "route": "native_pdf",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "text: Non-whitespace control characters detected in output text (2)",
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 0,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 0
+          },
+          "provider_calls": 0
+        },
+        {
+          "page_number": 3,
+          "route": "mixed",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "formula: Preflight detected 4 formula candidate(s) but no formula block was recovered"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 1
+        },
+        {
+          "page_number": 4,
+          "route": "paddle_structure",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "table: Preflight detected 6 table candidate(s) but no table block was recovered"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified",
+            "coordinate: 5 block(s) have no bbox"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        },
+        {
+          "page_number": 5,
+          "route": "paddle_structure",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "table: Table block 'p5_paddle_b7' has zero rows or columns",
+            "table: Table block 'p5_paddle_b11' has zero rows or columns"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified",
+            "coordinate: 8 block(s) have no bbox"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        },
+        {
+          "page_number": 6,
+          "route": "native_pdf",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "table: 11 table cell(s) are empty",
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 0,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 0
+          },
+          "provider_calls": 0
+        },
+        {
+          "page_number": 7,
+          "route": "native_pdf",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "structure: Formula block 'p7_b5' has no formula payload",
+            "formula: Formula block 'p7_b5' has no formula payload"
+          ],
+          "warnings": [
+            "table: 6 table cell(s) are empty",
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 0,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 0
+          },
+          "provider_calls": 0
+        },
+        {
+          "page_number": 8,
+          "route": "paddle_structure",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "table: Table block 'p8_paddle_b13' has zero rows or columns",
+            "table: Table block 'p8_paddle_b15' has zero rows or columns"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified",
+            "coordinate: 9 block(s) have no bbox"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        },
+        {
+          "page_number": 9,
+          "route": "native_pdf",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 0,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 0
+          },
+          "provider_calls": 0
+        },
+        {
+          "page_number": 10,
+          "route": "mixed",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "formula: Preflight detected 3 formula candidate(s) but no formula block was recovered"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 1
+        },
+        {
+          "page_number": 11,
+          "route": "native_pdf",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "table: 7 table cell(s) are empty",
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 0,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 0
+          },
+          "provider_calls": 0
+        },
+        {
+          "page_number": 12,
+          "route": "native_pdf",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "table: 5 table cell(s) are empty",
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 0,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 0
+          },
+          "provider_calls": 0
+        }
+      ]
+    },
+    {
+      "sample_id": "OCR-003",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 1,
+          "route": "mineru_vlm",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "text: Page contains only structural blocks and no extracted text",
+            "table: 2 table cell(s) are empty"
+          ],
+          "escalation_count": 0,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 1
+          },
+          "provider_calls": 1
+        }
+      ]
+    },
+    {
+      "sample_id": "OCR-004",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 1,
+          "route": "paddle_text_ocr",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "formula: Preflight detected 54 formula candidate(s) but no formula block was recovered"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        },
+        {
+          "page_number": 2,
+          "route": "paddle_text_ocr",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "formula: Preflight detected 5 formula candidate(s) but no formula block was recovered"
+          ],
+          "warnings": [],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        }
+      ]
+    },
+    {
+      "sample_id": "OCR-005",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 1,
+          "route": "paddle_text_ocr",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        }
+      ]
+    },
+    {
+      "sample_id": "OCR-006",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 1,
+          "route": "paddle_text_ocr",
+          "status": "completed",
+          "quality_overall_status": "warning",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        }
+      ]
+    },
+    {
+      "sample_id": "OCR-007",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 2,
+          "route": "paddle_text_ocr",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "formula: Preflight detected 4 formula candidate(s) but no formula block was recovered"
+          ],
+          "warnings": [
+            "reading_order: Blocks are not ordered column-by-column on a 2-column page"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        }
+      ]
+    },
+    {
+      "sample_id": "OCR-010",
+      "mode": "smart_routing",
+      "pages": [
+        {
+          "page_number": 1,
+          "route": "paddle_structure",
+          "status": "completed",
+          "quality_overall_status": "fail",
+          "recommended_action": "review",
+          "needs_review": true,
+          "hard_failures": [
+            "table: Preflight detected 1 table candidate(s) but no table block was recovered"
+          ],
+          "warnings": [
+            "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified",
+            "coordinate: 5 block(s) have no bbox"
+          ],
+          "escalation_count": 1,
+          "failure_types": {
+            "transport_or_service": 0,
+            "invalid_result": 0,
+            "quality_below_bar": 2
+          },
+          "provider_calls": 2
+        }
+      ]
+    }
+  ]
+}

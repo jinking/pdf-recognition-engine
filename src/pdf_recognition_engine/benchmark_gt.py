@@ -58,6 +58,13 @@ class SampleGroundTruth:
         return [page for _, page in sorted(self.pages.items()) if page.usable]
 
     @property
+    def gt_source(self) -> str | None:
+        """Provenance of the annotation, reported alongside every metric."""
+
+        value = self.raw_status.get("ground_truth_source")
+        return str(value) if value else None
+
+    @property
     def has_text_reference(self) -> bool:
         return any(
             block.text and not block.ignore
