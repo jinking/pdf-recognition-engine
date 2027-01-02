@@ -28,6 +28,11 @@ ESCALATION_FAILURE_CODES = {
     "coordinate_invalid_box",
     "region_coordinate_unverified",
     "block_region_relation_missing",
+    "table_payload_missing",
+    "table_invalid_structure",
+    "formula_payload_missing",
+    "reading_order_invalid",
+    "reading_order_duplicate",
 }
 
 ESCALATION_WARNING_CODES = {
@@ -35,6 +40,58 @@ ESCALATION_WARNING_CODES = {
     "table_candidate_not_recovered",
     "region_coordinate_unverified",
 }
+
+FINDING_REQUIRED_CAPABILITIES = {
+    "expected_text_missing": "text_ocr",
+    "no_content_blocks": "text_ocr",
+    "table_candidate_not_recovered": "tables",
+    "table_empty_structure": "tables",
+    "table_payload_missing": "tables",
+    "table_invalid_structure": "tables",
+    "formula_candidates_not_recovered": "formulas",
+    "formula_payload_missing": "formulas",
+    "coordinate_out_of_bounds": "coordinates",
+    "coordinate_non_finite": "coordinates",
+    "coordinate_invalid_box": "coordinates",
+    "region_coordinate_unverified": "coordinates",
+    "block_region_relation_missing": "coordinates",
+    "multi_column_reading_order_risk": "reading_order",
+    "reading_order_invalid": "reading_order",
+    "reading_order_duplicate": "reading_order",
+}
+
+FINDING_DIMENSIONS = {
+    "expected_text_missing": "text",
+    "no_content_blocks": "structure",
+    "table_candidate_not_recovered": "table",
+    "table_empty_structure": "table",
+    "table_payload_missing": "table",
+    "table_invalid_structure": "table",
+    "formula_candidates_not_recovered": "formula",
+    "formula_payload_missing": "formula",
+    "coordinate_out_of_bounds": "coordinate",
+    "coordinate_non_finite": "coordinate",
+    "coordinate_invalid_box": "coordinate",
+    "region_coordinate_unverified": "coordinate",
+    "block_region_relation_missing": "coordinate",
+    "multi_column_reading_order_risk": "reading_order",
+    "reading_order_invalid": "reading_order",
+    "reading_order_duplicate": "reading_order",
+}
+
+
+def required_capabilities_for_report(report: object) -> frozenset[str]:
+    """Return the complete capability set required by escalatable findings."""
+    dimensions = getattr(report, "dimensions", {})
+    codes = {
+        finding.code
+        for dimension in dimensions.values()
+        for finding in getattr(dimension, "findings", [])
+        if finding.code in ESCALATION_FAILURE_CODES | ESCALATION_WARNING_CODES
+    }
+    if not codes or not codes.issubset(FINDING_REQUIRED_CAPABILITIES):
+        return frozenset()
+    return frozenset(FINDING_REQUIRED_CAPABILITIES[code] for code in codes)
 
 
 def decide_action(

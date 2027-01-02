@@ -51,6 +51,7 @@ class PaddleOCRProvider:
             supports_formulas=True,
             returns_coordinates=True,
             returns_confidence=True,
+            supports_reading_order=True,
             model_version=None,
             api_version=self.api_version,
         )

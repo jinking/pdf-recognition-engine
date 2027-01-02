@@ -11,7 +11,11 @@ from jsonschema import Draft202012Validator
 
 from pdf_recognition_engine.config import Settings
 from pdf_recognition_engine.engine import run_document
-from pdf_recognition_engine.providers.base import ProviderError, ProviderResult
+from pdf_recognition_engine.providers.base import (
+    ProviderCapabilities,
+    ProviderError,
+    ProviderResult,
+)
 from pdf_recognition_engine.routing import (
     FAILURE_INVALID_RESULT,
     FAILURE_QUALITY,
@@ -101,7 +105,16 @@ class RecordingProvider:
         self.calls = 0
 
     def capabilities(self):
-        raise NotImplementedError
+        return ProviderCapabilities(
+            provider_name=self.provider_name,
+            input_formats=("png",),
+            task_types=("text_ocr", "document_structure"),
+            supports_tables=True,
+            supports_formulas=True,
+            returns_coordinates=True,
+            returns_confidence=False,
+            supports_reading_order=True,
+        )
 
     def parse_page(self, page, task_type):
         self.calls += 1
@@ -142,6 +155,7 @@ def test_route_plan_declares_required_fields_and_validates_against_schema() -> N
     assert "table_candidate_not_recovered" in plan.escalation_conditions
     assert "multi_column_reading_order_risk" in plan.escalation_conditions
     assert plan.reason == decision.reason
+    assert decision.candidates == (decision.route, *plan.fallbacks)
 
     schema = json.loads(V12_SCHEMA.read_text(encoding="utf-8"))
     wrapper = {
@@ -295,7 +309,7 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
         source,
         tmp_path / "out",
         settings=settings(tmp_path),
-        providers={"mineru_vlm": mineru, "paddle_text_ocr": paddle},
+        providers={"mineru_vlm": mineru, "paddle_structure": paddle},
     )
 
     page = document["pages"][0]
@@ -305,7 +319,8 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
         "mineru",
         "paddleocr",
     ]
-    assert page["route"] == "paddle_text_ocr"
+    assert page["route"] == "mineru_vlm"
+    assert page["blocks"][0]["text"] == "mineru"
     assert page["processing_attempts"][0]["failure_type"] == FAILURE_QUALITY
     assert page["processing_attempts"][0]["quality_action"] == "escalate"
     trace = page["routing_trace"]
@@ -314,9 +329,10 @@ def test_quality_failure_after_successful_primary_escalates_once(tmp_path: Path)
     escalation = trace["escalations"][0]
     assert escalation["failure_type"] == FAILURE_QUALITY
     assert escalation["from"] == "mineru_vlm"
-    assert escalation["to"] == "paddle_text_ocr"
+    assert escalation["to"] == "paddle_structure"
     assert any("formula" in reason for reason in escalation["decision_reasons"])
     assert len(page["processing_attempts"]) == page["route_plan"]["max_attempts"]
+    assert any("arbitration_retained_primary" in reason for reason in trace["decision_reasons"])
     # No provider is called again in a cycle.
     assert mineru.calls == 1
     assert paddle.calls == 1
@@ -376,7 +392,16 @@ def test_native_quality_failure_escalates_without_overwriting_native_text(
         provider_name = "mineru"
 
         def capabilities(self):
-            raise NotImplementedError
+            return ProviderCapabilities(
+                provider_name=self.provider_name,
+                input_formats=("pdf", "png"),
+                task_types=("document_structure",),
+                supports_tables=True,
+                supports_formulas=True,
+                returns_coordinates=True,
+                returns_confidence=False,
+                supports_reading_order=True,
+            )
 
         def parse_page(self, page, task_type):
             return ProviderResult(
