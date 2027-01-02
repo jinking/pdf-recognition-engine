@@ -130,7 +130,9 @@ def _prepare_added_blocks(
     merged: dict[str, Any],
     candidate_record: dict[str, Any],
     blocks: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
+    *,
+    extra_region_ids: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
     existing_block_ids = {
         block.get("block_id")
         for block in merged.get("blocks", [])
@@ -152,6 +154,7 @@ def _prepare_added_blocks(
         for region_id in (block.get("region_ids") or [])
         if isinstance(region_id, str)
     }
+    needed_region_ids.update(extra_region_ids or set())
     region_map: dict[str, str] = {}
     new_regions: list[dict[str, Any]] = []
     provider_suffix = str(
@@ -201,7 +204,21 @@ def _prepare_added_blocks(
             if region_id in region_map
         ]
         prepared.append(cloned)
-    return prepared
+    return prepared, region_map
+
+
+def _box_in_page(value: Any, page: dict[str, Any]) -> bool:
+    if not _valid_box(value):
+        return False
+    width, height = page.get("page_width"), page.get("page_height")
+    if not (
+        isinstance(width, (int, float)) and not isinstance(width, bool)
+        and isinstance(height, (int, float)) and not isinstance(height, bool)
+        and width > 0 and height > 0
+    ):
+        return True
+    x0, y0, x1, y1 = (float(item) for item in value[:4])
+    return x0 >= -1.0 and y0 >= -1.0 and x1 <= float(width) + 1.0 and y1 <= float(height) + 1.0
 
 
 def arbitrate_page_results(
@@ -286,14 +303,54 @@ def arbitrate_page_results(
 
     if "coordinates" in capabilities:
         for primary in primary_blocks:
-            if _valid_box(primary.get("bbox")):
+            if _box_in_page(primary.get("bbox"), merged):
                 continue
             matches = [
                 candidate for candidate in candidate_blocks
-                if _same_block(primary, candidate) and _valid_box(candidate.get("bbox"))
+                if _same_block(primary, candidate)
+                and _box_in_page(candidate.get("bbox"), candidate_record)
             ]
             if matches:
                 primary["bbox"] = deepcopy(matches[0]["bbox"])
+                changed = True
+
+    region_updates: dict[str, list[str]] = {}
+    if "regions" in capabilities:
+        candidate_regions = {
+            region.get("region_id"): region
+            for region in candidate_record.get("regions", [])
+            if isinstance(region, dict) and isinstance(region.get("region_id"), str)
+        }
+        primary_regions = {
+            region.get("region_id"): region
+            for region in merged.get("regions", [])
+            if isinstance(region, dict) and isinstance(region.get("region_id"), str)
+        }
+        for primary in primary_blocks:
+            current_ids = primary.get("region_ids") or []
+            current_unverified = any(
+                primary_regions.get(region_id, {}).get("alignment_status") == "unverified"
+                for region_id in current_ids
+            )
+            missing_relation = not current_ids or any(
+                region_id not in primary_regions for region_id in current_ids
+            )
+            if not (current_unverified or missing_relation):
+                continue
+            matches = [
+                candidate for candidate in candidate_blocks
+                if _same_block(primary, candidate)
+            ]
+            if not matches:
+                continue
+            candidate_ids = [
+                region_id
+                for region_id in (matches[0].get("region_ids") or [])
+                if region_id in candidate_regions
+                and candidate_regions[region_id].get("alignment_status") != "unverified"
+            ]
+            if candidate_ids:
+                region_updates[str(primary.get("block_id"))] = candidate_ids
                 changed = True
 
     if "reading_order" in capabilities:
@@ -321,7 +378,22 @@ def arbitrate_page_results(
         )
 
     merged["blocks"] = primary_blocks
-    merged["blocks"].extend(_prepare_added_blocks(merged, candidate_record, added))
+    extra_region_ids = {
+        region_id for region_ids in region_updates.values() for region_id in region_ids
+    }
+    prepared_added, region_map = _prepare_added_blocks(
+        merged,
+        candidate_record,
+        added,
+        extra_region_ids=extra_region_ids,
+    )
+    merged["blocks"].extend(prepared_added)
+    for block in primary_blocks:
+        region_ids = region_updates.get(str(block.get("block_id")))
+        if region_ids:
+            block["region_ids"] = [
+                region_map[region_id] for region_id in region_ids if region_id in region_map
+            ]
     merged["regions"] = merged.get("regions") or []
     merged["assets"] = list(merged.get("assets") or [])
     known_assets = {

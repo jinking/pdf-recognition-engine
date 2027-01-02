@@ -82,6 +82,7 @@ class FakePaddle:
             returns_coordinates=True,
             returns_confidence=True,
             supports_reading_order=True,
+            returns_regions=True,
         )
 
     def parse_page(self, page, task_type):
@@ -123,6 +124,7 @@ class FakeMinerU:
             returns_coordinates=True,
             returns_confidence=False,
             supports_reading_order=True,
+            returns_regions=True,
         )
 
     def parse_page(self, page, task_type):

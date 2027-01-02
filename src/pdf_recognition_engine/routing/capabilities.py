@@ -23,6 +23,8 @@ def capabilities_for_route(route: str, provider: Any) -> frozenset[str]:
             available.add("text_ocr")
         if bool(getattr(declared, "returns_coordinates", False)):
             available.add("coordinates")
+        if bool(getattr(declared, "returns_regions", False)):
+            available.add("regions")
         return frozenset(available)
 
     if task_types.intersection({"text_ocr", "document_structure", "document_structure_vl"}):
@@ -35,6 +37,8 @@ def capabilities_for_route(route: str, provider: Any) -> frozenset[str]:
         available.add("coordinates")
     if bool(getattr(declared, "supports_reading_order", False)):
         available.add("reading_order")
+    if bool(getattr(declared, "returns_regions", False)):
+        available.add("regions")
     return frozenset(available)
 
 
