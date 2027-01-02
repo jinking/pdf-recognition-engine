@@ -651,9 +651,6 @@ def _finalize_groups(
         }
 
     coordinate = counters["coordinate"]
-
-
-    coordinate = counters["coordinate"]
     expected_regions = coordinate["expected_regions"]
     predicted_blocks = coordinate["predicted_blocks"]
     matched_regions = coordinate["matched_regions"]

@@ -493,3 +493,26 @@ def test_paddle_queue_full_http_400_is_retryable_transport_failure() -> None:
         _decode_response(rejected, "paddleocr")
     assert rejected_info.value.code == "http_400"
     assert rejected_info.value.retryable is False
+
+
+
+def test_quality_fallback_requires_matching_provider_capabilities() -> None:
+    _, plan = plan_route(
+        {"source_type": "scanned_pdf", "formula_visual_candidate_count": 4},
+        "scanned_pdf",
+    )
+    text_only = RecordingProvider("paddleocr", "paddleocr")
+    structure = RecordingProvider("paddleocr", "paddleocr")
+
+    assert next_escalation_candidate(
+        plan,
+        [plan.primary],
+        {"paddle_text_ocr": text_only},
+        required_capabilities={"formulas"},
+    ) is None
+    assert next_escalation_candidate(
+        plan,
+        [plan.primary],
+        {"paddle_structure": structure},
+        required_capabilities={"formulas"},
+    ) == "paddle_structure"
