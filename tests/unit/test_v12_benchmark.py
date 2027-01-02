@@ -557,7 +557,7 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
         for mode in MODES:
             assert (result_dir / "sample-results" / sample_id / f"{mode}.json").is_file()
 
-    assert report["benchmark_version"] == "1.2.0"
+    assert report["benchmark_version"] == "1.2.1"
     assert report["modes"] == list(MODES)
     assert report["sample_count"] == 2
     for mode in MODES:
@@ -640,7 +640,7 @@ def test_v12_cli_runs_selected_modes_and_rejects_unknown_modes(tmp_path: Path, c
     )
     assert code == 0
     payload = json.loads(capsys.readouterr().out)
-    assert payload["benchmark_version"] == "1.2.0"
+    assert payload["benchmark_version"] == "1.2.1"
     assert payload["modes"] == ["native_only"]
     assert payload["sample_count"] == 1
     assert (result_dir / "report.md").is_file()
