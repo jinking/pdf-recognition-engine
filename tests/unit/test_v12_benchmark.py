@@ -603,7 +603,7 @@ def test_four_mode_benchmark_produces_reports_and_handles_missing_ground_truth(
 
     markdown = (result_dir / "report.md").read_text(encoding="utf-8")
     assert markdown == render_report_markdown(report)
-    assert "PDF Recognition Engine V1.2 Benchmark Report" in markdown
+    assert "PDF Recognition Engine V1.2.1 Benchmark Report" in markdown
     assert "Best text engine" in markdown
     assert "Ground truth limitations" in markdown
     json.loads((result_dir / "report.json").read_text(encoding="utf-8"))
