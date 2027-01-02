@@ -29,6 +29,7 @@ from ..regions.models import (
     derive_score_status,
     provider_bbox_dict,
 )
+from ..utils import json_safe_value
 from ..version import PADDLE_ADAPTER_VERSION
 from .base import deduplicate_blocks
 from .markdown_blocks import markdown_block, markdown_blocks
@@ -803,8 +804,8 @@ class _PaddleV2Parser:
             {
                 "label": box.get("label"),
                 "cls_id": box.get("cls_id"),
-                "score": box.get("score"),
-                "bbox": box.get("coordinate") or box.get("bbox"),
+                "score": json_safe_value(box.get("score")),
+                "bbox": json_safe_value(box.get("coordinate") or box.get("bbox")),
             }
             for box in boxes
             if isinstance(box, dict)
@@ -898,12 +899,12 @@ class _PaddleV2Parser:
     def _capture_config(self, payload: dict[str, Any]) -> None:
         for key in _CONFIG_KEYS:
             if key in payload and payload[key] is not None:
-                self.config[key] = payload[key]
+                self.config[key] = json_safe_value(payload[key])
 
     def _capture_structure_config(self, pruned: dict[str, Any]) -> None:
         for key in _STRUCTURE_CONFIG_KEYS:
             if key in pruned and pruned[key] is not None:
-                self.config[f"structure_{key}"] = pruned[key]
+                self.config[f"structure_{key}"] = json_safe_value(pruned[key])
 
     def _internal_bbox(
         self, fmt: str | None, raw: Any

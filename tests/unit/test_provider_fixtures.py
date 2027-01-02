@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
+import struct
 import zipfile
 from pathlib import Path
 
@@ -818,3 +820,273 @@ def test_zip_scanner_rejects_duplicate_member_names_and_checks_every_entry(tmp_p
         archive.writestr("document_model.json", "[[{}]]")
     with pytest.raises(ValueError, match="duplicate archive member name"):
         BUILDER.build_mineru_fixture(duplicate_input, tmp_path / "out.zip")
+
+# ------------------------------------------------- P0-1/P0-2/P1-1 hardening
+def _zip_extra(payload: bytes = b"secret") -> bytes:
+    """A well-formed ZIP extra-field TLV (custom header id + length + data)."""
+
+    return struct.pack("<HH", 0xCAFE, len(payload)) + payload
+
+
+def _zip_bytes(members: dict[str, bytes | str], *, metadata: dict | None = None) -> bytes:
+    """Build a ZIP in memory, optionally attaching comments/extra fields."""
+
+    metadata = metadata or {}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        if metadata.get("archive_comment"):
+            archive.comment = metadata["archive_comment"]
+        for name, content in members.items():
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            member_meta = (metadata.get("members") or {}).get(name, {})
+            if member_meta.get("comment"):
+                info.comment = member_meta["comment"]
+            if member_meta.get("extra"):
+                info.extra = member_meta["extra"]
+            archive.writestr(info, content.encode("utf-8") if isinstance(content, str) else content)
+    return buffer.getvalue()
+
+
+def test_duplicate_json_keys_are_rejected_at_every_level() -> None:
+    top_level = (
+        '{"rec_texts": ["真实患者姓名"], "rec_texts": ["示例文本 001"]}\n'
+    ).encode("utf-8")
+    findings = BUILDER.scan_fixture_text_for_residue("dup_top.jsonl", top_level)
+    assert findings
+    joined = "\n".join(findings)
+    assert "dup_top.jsonl:line1" in joined
+    assert "duplicate JSON object key" in joined
+    assert "'rec_texts'" in joined
+    assert "at rec_texts" in joined
+
+    nested = '{"result": {"value": 1, "value": 2}}\n'.encode("utf-8")
+    findings = BUILDER.scan_fixture_text_for_residue("dup_nested.jsonl", nested)
+    assert findings
+    joined = "\n".join(findings)
+    assert "dup_nested.jsonl:line1" in joined
+    assert "duplicate JSON object key" in joined
+    assert "result.value" in joined
+
+
+def test_duplicate_json_keys_are_rejected_with_sensitive_value_before_or_after() -> None:
+    secrets = ["真实患者姓名", "身份证号 110101199001011234"]
+    for order in (0, 1):
+        values = [secrets[0], "示例文本 000"]
+        if order == 1:
+            values.reverse()
+        line = (
+            '{"rec_texts": ['
+            + json.dumps(values[0], ensure_ascii=False)
+            + '], "rec_texts": ['
+            + json.dumps(values[1], ensure_ascii=False)
+            + ']}\n'
+        ).encode("utf-8")
+        findings = BUILDER.scan_fixture_text_for_residue("dup_secret.jsonl", line)
+        assert any("duplicate JSON object key 'rec_texts'" in item for item in findings)
+        # The scan reports the duplicate key location, not the sensitive value.
+        assert all(secrets[0] not in item for item in findings)
+
+
+def test_duplicate_json_keys_in_zip_members_are_rejected() -> None:
+    top_level = _zip_bytes(
+        {"layout.json": '{"pdf_info": [{"page_size": [100, 200]}], "pdf_info": []}'}
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("dup_top.zip", top_level)
+    assert findings
+    joined = "\n".join(findings)
+    assert "dup_top.zip:layout.json" in joined
+    assert "duplicate JSON object key 'pdf_info'" in joined
+    assert "at pdf_info" in joined
+
+    nested = _zip_bytes(
+        {"document_model.json": '{"nested": {"score": 1, "score": 2}}'}
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("dup_nested.zip", nested)
+    assert findings
+    joined = "\n".join(findings)
+    assert "dup_nested.zip:document_model.json" in joined
+    assert "duplicate JSON object key 'score'" in joined
+    assert "nested.score" in joined
+
+
+def test_builders_reject_duplicate_json_keys(tmp_path: Path) -> None:
+    raw_jsonl = tmp_path / "raw.jsonl"
+    raw_jsonl.write_text(
+        '{"result": {"rec_texts": ["示例文本 000"], "rec_texts": ["示例文本 001"]}}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate JSON object key"):
+        BUILDER.build_paddle_fixture(raw_jsonl, tmp_path / "out.jsonl")
+
+    raw_zip = tmp_path / "raw.zip"
+    raw_zip.write_bytes(
+        _zip_bytes({"document_model.json": '{"a": 1, "a": 2}'})
+    )
+    with pytest.raises(ValueError, match="duplicate JSON object key"):
+        BUILDER.build_mineru_fixture(raw_zip, tmp_path / "out.zip")
+
+
+def _clean_fixture_zip(**metadata) -> bytes:
+    return _zip_bytes(
+        {
+            "layout.json": '{"pdf_info": [{"page_size": [100, 200]}]}',
+            "full.md": BUILDER.synthetic_markdown(0),
+        },
+        metadata=metadata,
+    )
+
+
+def test_zip_metadata_is_scanned_and_empty_metadata_passes() -> None:
+    assert BUILDER.scan_fixture_text_for_residue("clean.zip", _clean_fixture_zip()) == []
+
+    comment = BUILDER.scan_fixture_text_for_residue(
+        "comment.zip",
+        _clean_fixture_zip(archive_comment=b"secret archive comment"),
+    )
+    assert any("unexpected ZIP archive comment" in item for item in comment)
+
+    member_comment = BUILDER.scan_fixture_text_for_residue(
+        "member_comment.zip",
+        _clean_fixture_zip(members={"layout.json": {"comment": b"secret member comment"}}),
+    )
+    assert any(
+        "member_comment.zip:layout.json" in item and "unexpected ZIP member comment" in item
+        for item in member_comment
+    )
+
+    extra = BUILDER.scan_fixture_text_for_residue(
+        "extra.zip",
+        _clean_fixture_zip(
+            members={"layout.json": {"extra": _zip_extra()}}
+        ),
+    )
+    assert any(
+        "extra.zip:layout.json" in item and "unexpected ZIP member extra field" in item
+        for item in extra
+    )
+
+
+def test_multiple_members_with_metadata_are_each_flagged() -> None:
+    payload = _zip_bytes(
+        {
+            "layout.json": '{"pdf_info": []}',
+            "full.md": BUILDER.synthetic_markdown(0),
+        },
+        metadata={
+            "members": {
+                "layout.json": {"comment": b"c1", "extra": _zip_extra()},
+                "full.md": {"comment": b"c2"},
+            }
+        },
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("multi.zip", payload)
+    joined = "\n".join(findings)
+    assert "multi.zip:layout.json: unexpected ZIP member comment" in joined
+    assert "multi.zip:layout.json: unexpected ZIP member extra field" in joined
+    assert "multi.zip:full.md: unexpected ZIP member comment" in joined
+
+
+def test_mineru_builder_discards_source_zip_metadata(tmp_path: Path) -> None:
+    raw_zip = tmp_path / "raw.zip"
+    raw_zip.write_bytes(
+        _zip_bytes(
+            {
+                "11111111-2222-3333-4444-555555555555_content_list_v2.json": json.dumps(
+                    [[{"type": "text", "content": {"paragraph_content": [{"type": "text", "content": "secret"}]}, "bbox": [1, 2, 3, 4]}]]
+                ),
+                "layout.json": json.dumps({"_version_name": "3.4.4", "pdf_info": [{"page_size": [100, 200]}]}),
+                "full.md": "# secret",
+            },
+            metadata={
+                "archive_comment": b"raw archive comment",
+                "members": {
+                    "layout.json": {"comment": b"raw member comment", "extra": _zip_extra()},
+                    "full.md": {"comment": b"raw md comment"},
+                },
+            },
+        )
+    )
+    target = tmp_path / "out.zip"
+    BUILDER.build_mineru_fixture(raw_zip, target)
+    with zipfile.ZipFile(target) as archive:
+        assert archive.comment == b""
+        for info in archive.infolist():
+            assert info.comment == b""
+            assert info.extra == b""
+    assert BUILDER.scan_fixture_text_for_residue("out.zip", target.read_bytes()) == []
+
+
+@pytest.mark.parametrize(
+    "number_text",
+    ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"],
+)
+@pytest.mark.parametrize(
+    "document",
+    [
+        '{value}',  # scalar/top-level number
+        '{{"score": {value}}}',  # whitelisted score field
+        '{{"bbox": [0, 0, {value}, 100]}}',  # whitelisted bbox
+        '{{"rec_scores": [{value}]}}',  # whitelisted array element
+        '{{"result": {{"detail": {{"score": {value}}}}}}}',  # nested object
+    ],
+)
+def test_non_finite_numbers_are_rejected_in_jsonl(document: str, number_text: str) -> None:
+    line = (document.format(value=number_text) + "\n").encode("utf-8")
+    findings = BUILDER.scan_fixture_text_for_residue("nonfinite.jsonl", line)
+    assert findings
+    assert any("non-finite" in item.lower() for item in findings), findings
+
+
+@pytest.mark.parametrize("number_text", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_non_finite_numbers_are_rejected_in_zip_json(number_text: str) -> None:
+    payload = _zip_bytes(
+        {
+            "document_model.json": document_with_number(number_text),
+            "layout.json": '{"pdf_info": [{"page_size": [100, 200]}]}',
+        }
+    )
+    findings = BUILDER.scan_fixture_text_for_residue("nonfinite.zip", payload)
+    assert findings
+    assert any("document_model.json" in item and "non-finite" in item.lower() for item in findings), findings
+
+
+def document_with_number(number_text: str) -> str:
+    return '{"result": {"bbox": [0, 0, ' + number_text + ', 100], "score": ' + number_text + "}}"
+
+
+@pytest.mark.parametrize(
+    "value",
+    [math.nan, math.inf, -math.inf, float("1e999")],
+)
+def test_sanitiser_never_preserves_non_finite_numbers(value: float) -> None:
+    # A bare top-level number is replaced with a finite zero.
+    top_level = BUILDER.sanitize_json_payload(value)
+    assert isinstance(top_level, float) and math.isfinite(top_level)
+    assert top_level == 0.0
+    assert math.isfinite(json.loads(json.dumps(top_level, allow_nan=False)))
+
+    payloads = [
+        {"score": value},
+        {"bbox": [0, 0, value, 100]},
+        {"rec_scores": [value]},
+        {"result": {"nested": {"score": value}}},
+        {"bbox": [1, 2, 3, value]},
+    ]
+    for payload in payloads:
+        sanitized = BUILDER.sanitize_json_payload(payload)
+        serialized = json.dumps(sanitized, ensure_ascii=False, allow_nan=False)
+        assert "NaN" not in serialized and "Infinity" not in serialized
+        assert BUILDER.scan_fixture_text_for_residue("sanitized.jsonl", (serialized + "\n").encode()) == []
+
+
+def test_builders_reject_non_finite_json_numbers(tmp_path: Path) -> None:
+    raw_jsonl = tmp_path / "raw.jsonl"
+    raw_jsonl.write_text('{"score": 1e999}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="non-finite"):
+        BUILDER.build_paddle_fixture(raw_jsonl, tmp_path / "out.jsonl")
+
+    raw_zip = tmp_path / "raw.zip"
+    raw_zip.write_bytes(_zip_bytes({"layout.json": '{"pdf_info": [{"page_size": [NaN, 200]}]}'}))
+    with pytest.raises(ValueError, match="non-finite"):
+        BUILDER.build_mineru_fixture(raw_zip, tmp_path / "out.zip")

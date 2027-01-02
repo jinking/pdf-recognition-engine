@@ -168,3 +168,30 @@
    - 本次文档更新：后续文档提交（见分支 `git log -1`）
 9. 测试运行结果（见 §4）。
 10. 未解决问题清单（见 §5）。
+
+## 7. 第二轮专项整改（Review 基线 `9a2b84d`）
+
+本轮针对第二轮 Review 缺口完成 P0-1、P0-2、P1-1、P1-2、P1-3、P1-4、P2-1 整改；执行前复核 PR #2 仍为 Open、Head 仍为 `9a2b84d016140fa5d94990d8dd7158cd635e1098`（与任务基线一致，无外部新增提交）。
+
+| 编号 | 问题 | 整改结果与代码位置 |
+|---|---|---|
+| P0-1 | Fixture JSON 重复键 | 已修复。`tests/fixtures/providers/build_fixtures.py` 新增统一严格解析器 `parse_json_strict()`：`object_pairs_hook` 在构造字典前拒绝任意嵌套层重复键，`parse_constant` 拒绝 `NaN`/`Infinity`/`-Infinity`，`parse_float`/`parse_int` 拒绝溢出为非有限数的数字；JSONL 逐行与 ZIP 内 JSON 走同一解析器，错误信息包含文件/成员/行号与字段路径；禁止后值覆盖前值 |
+| P0-2 | ZIP 元数据扫描 | 已修复。扫描器检查 `archive.comment`、每个 `ZipInfo.comment`、每个 `ZipInfo.extra`，未明确许可的非空元数据一律拒绝并报告成员名；MinerU 构建器使用新的 `ZipInfo` 写出，不复制源 ZIP 任何注释或 extra 元数据；最终 ZIP 逐成员扫描 |
+| P1-1 | 非有限数字脱敏 | 已修复（sanitiser 5.0.0）。脱敏器在字段白名单判断前拦截非有限数字并替换为有限 `0.0`/`0`；扫描器先以 `math.isfinite()` 判定数字，不再因字段位于 `_NUMBER_KEYS` 而放行；解析器拒绝非标准常量与 `1e999` 溢出浮点；覆盖顶层数字、合法数字字段、bbox、score、嵌套对象、JSONL 与 ZIP 内 JSON |
+| P1-2 | Canonical Document 标准 JSON | 已修复。`regions/models.py::provider_bbox_dict()` 对非有限坐标不清零、不裁剪，输出 `coordinates: []` 与 `coordinates_status: "invalid_non_finite"`；`utils.py` 新增 `loads_strict_json`/`dumps_strict_json`/`json_safe_value`；`engine.py` 的 Canonical Document 与 Manifest 序列化固定 `allow_nan=False` 并二次严格解析，出现非有限数字即明确失败且不写出正式产物；`validation.py`、`output.py`、发布恢复校验改为严格读取；Paddle/MinerU 诊断字段经 `json_safe_value` 处理。新增完整生产流程测试（PaddleOCR 与 MinerU 返回 NaN/Infinity/-Infinity）：原始证据保留且 SHA-256 不变、Region `alignment_status="unverified"`、`bbox is None`、Canonical Document 可被严格 JSON 解析且无 NaN/Infinity 字面量 |
+| P1-3 | MinerU `_load_layout()` 页面尺寸可信度 | 已修复。`adapters/mineru_v4.py` 新增 `_parse_page_size()`：仅接受两个有限正数（排除 bool/非数字字符串/NaN/Infinity/零/负数）。当前页提供无效 `page_size` 时明确告警、设置 `geometry_conflict` 与 `layout_page_size_status="invalid"`，不回落默认页面尺寸，依赖该尺寸的坐标全部标记 `unverified`；原始 Provider 数据保留。测试覆盖 11 种非法值与正常尺寸、CropBox、旋转页面（均保持 verified，无退步） |
+| P1-4 | Provider Index 自动恢复 | 已修复。`evidence.py` 新增 `load_provider_index_for_run()` 并接入 `engine.py` 每页流程；恢复仅接受来自 Document Assets 的可信原始 Provider 记录，校验 `asset_id == path`、Provider 名、`provider/<provider>/page-NNNN[-hash].(json|jsonl|zip)` 规范路径、无符号链接/穿越、文件存在、SHA-256 与字节数匹配、无未注册磁盘文件；成功写回 `recovery` 记录，失败抛出明确 `ProviderEvidenceError`；不使用 `load_provider_index(strict=False)` 忽略损坏。新增基于真实 `run_document()` 的场景 A–E 集成测试 |
+| P2-1 | Engine 重复几何计算 | 已修复。`engine.py` 每页仅构建一次 `geometry_context`、仅调用一次 `assess_page_geometry()`，删除重复的 `verify_page_geometry()` 调用与重复 `page_record["page_geometry"]` 赋值，输出结构与计算结果不变；新增调用次数断言测试 |
+
+### 7.1 本轮验证
+
+| 检查项 | Python 3.12（本分支） | Python 3.11（独立临时环境） |
+|---|---|---|
+| `ruff check src tests` | All checks passed | All checks passed |
+| 完整 `pytest -q` | **315 passed, 11 skipped** | **315 passed, 11 skipped** |
+| Fixture 完整性（`-k sha256`） | 1 passed | 1 passed |
+| Fixture 重建字节对照（本地 `audit/v1.1-p0`） | 三个 Fixture 与 `fixtures.json` 均逐字节一致 | — |
+| Schema 校验（`document.sample.json`、`correction_example.json`） | valid / valid | — |
+| 构建分发包 | sdist + wheel 成功（1.1.0） | — |
+
+11 项 skip 均为依赖私有 `audit/` 的历史可选回放，本轮新增对抗测试全部执行且未使用 `skip`。生产 Fixture 语义内容未修改，三个 Fixture 的 SHA-256 保持 `1ebec7cc…`、`e8e135ee…`、`81e917b9…` 不变，仅 `sanitiser_version` 标识升级为 `5.0.0`。未修改 `main`，未合并 PR #2。

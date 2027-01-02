@@ -15,7 +15,7 @@ from . import __version__
 from .adapters.mineru_v4 import MinerUCloudV4Adapter
 from .adapters.paddle_v2 import PaddleAIStudioJobsV2Adapter
 from .config import Settings
-from .evidence import load_provider_index, verify_asset_consistency
+from .evidence import load_provider_index_for_run, verify_asset_consistency
 from .ingestion import IngestedDocument, PageAsset, ingest_file
 from .markdown import render_markdown
 from .native_pdf import extract_native_page
@@ -36,9 +36,16 @@ from .preflight import (
 )
 from .providers.base import DocumentProvider, PageInput, ProviderError, ProviderResult
 from .providers.factory import build_providers
-from .regions import PageContext, assess_page_geometry, verify_page_geometry
+from .regions import PageContext, assess_page_geometry
 from .routing import ROUTING_RULES_VERSION, RouteDecision, escalation_route, route_page
-from .utils import atomic_write, sha256_bytes, sha256_file, stable_hash
+from .utils import (
+    atomic_write,
+    dumps_strict_json,
+    loads_strict_json,
+    sha256_bytes,
+    sha256_file,
+    stable_hash,
+)
 from .validation import validate_document
 from .version import MANIFEST_VERSION
 
@@ -185,22 +192,8 @@ def run_document(
                     source_page_asset_id=page_render_asset["asset_id"],
                     ocr_input_asset_id=page_render_asset["asset_id"],
                 )
-                geometry_warnings = verify_page_geometry(geometry_context)
                 geometry_assessment = assess_page_geometry(geometry_context)
-                geometry_context = PageContext(
-                    page_number=page_asset.page_number,
-                    page_width_pt=page_asset.page_width,
-                    page_height_pt=page_asset.page_height,
-                    pixel_width=page_asset.pixel_width,
-                    pixel_height=page_asset.pixel_height,
-                    render_dpi=page_asset.render_dpi,
-                    rotation=page_asset.rotation,
-                    source_type=page_asset.source_type,
-                    source_page_asset_id=page_render_asset["asset_id"],
-                    ocr_input_asset_id=page_render_asset["asset_id"],
-                )
-                geometry_warnings = verify_page_geometry(geometry_context)
-                geometry_assessment = assess_page_geometry(geometry_context)
+                geometry_warnings = list(geometry_assessment.warnings)
                 previous_page = old_pages.get(page_asset.page_number)
                 if (
                     previous_page
@@ -232,7 +225,15 @@ def run_document(
                 # The provider index is the process level registry of raw
                 # payloads: it keeps evidence of failed and superseded
                 # attempts that never reached the final provider result.
-                for asset in load_provider_index(staging):
+                # A corrupt index is recovered here only from trusted document
+                # assets and verified files; an unrecoverable index raises
+                # explicitly instead of aborting later or being ignored.
+                provider_assets, provider_index_warnings = load_provider_index_for_run(
+                    staging, list(all_assets.values())
+                )
+                for warning in provider_index_warnings:
+                    logger.warning("Provider evidence index: %s", warning)
+                for asset in provider_assets:
                     all_assets[asset["path"]] = asset
                 page_record["page_number"] = page_asset.page_number
                 page_record["page_width"] = page_asset.page_width
@@ -243,7 +244,6 @@ def run_document(
                 page_record["route"] = page_record.get("route", decision.route)
                 page_record["render_dpi"] = page_asset.render_dpi
                 page_record["source_page_asset_id"] = page_render_asset["asset_id"]
-                page_record["page_geometry"] = geometry_assessment.as_dict()
                 page_record["page_geometry"] = geometry_assessment.as_dict()
                 if page_render_asset["type"] == "ocr_input_image":
                     page_record["ocr_input_asset_id"] = page_render_asset["asset_id"]
@@ -948,7 +948,9 @@ def _write_artifacts(
     document_name = f"{prefix}document.json"
     markdown_name = f"{prefix}document.md"
     manifest_name = f"{prefix}manifest.json"
-    json_bytes = (json.dumps(public_document, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    json_bytes = (
+        dumps_strict_json(public_document, label="Canonical document") + "\n"
+    ).encode("utf-8")
     markdown_bytes = render_markdown(public_document).encode("utf-8")
     atomic_write(root / document_name, json_bytes)
     atomic_write(root / markdown_name, markdown_bytes)
@@ -1006,7 +1008,9 @@ def _write_artifacts(
     }
     if artifact_state in {ARTIFACT_STATE_VALIDATED, ARTIFACT_STATE_PUBLISHED}:
         manifest["validated_at"] = timestamp()
-    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    manifest_bytes = (
+        dumps_strict_json(manifest, label="Manifest") + "\n"
+    ).encode("utf-8")
     atomic_write(root / manifest_name, manifest_bytes)
     return manifest
 
@@ -1036,7 +1040,10 @@ def _finalize_validated_target(target: Path, previous: Path | None) -> None:
             )
         )
     try:
-        document = json.loads((target / "document.json").read_text(encoding="utf-8"))
+        document = loads_strict_json(
+            (target / "document.json").read_text(encoding="utf-8"),
+            label="Canonical document",
+        )
     except (OSError, ValueError) as exc:
         document = None
         problems.append(f"document.json is missing or unreadable ({type(exc).__name__})")
@@ -1061,7 +1068,9 @@ def _mark_published(target: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["artifact_state"] = ARTIFACT_STATE_PUBLISHED
     manifest["published_at"] = timestamp()
-    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    manifest_bytes = (
+        dumps_strict_json(manifest, label="Manifest") + "\n"
+    ).encode("utf-8")
     atomic_write(manifest_path, manifest_bytes)
 
 

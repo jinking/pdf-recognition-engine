@@ -11,7 +11,7 @@ user content.
    provider responses (`paddle_raw/*.jsonl`, `mineru_raw/mineru_pdf6p.zip`,
    `page_manifest.json`).  It is local only: `.gitignore` contains `/audit/`,
    so it is never committed and never leaves the machine it was collected on.
-2. **Transform.** `build_fixtures.py` (sanitiser version 4.0.0) applies a
+2. **Transform.** `build_fixtures.py` (sanitiser version 5.0.0) applies a
    **recursive whitelist sanitiser**: every JSON key and value is visited at
    every nesting level and only whitelisted structural keys, structural enums
    inside explicit enum fields, geometry/score numbers under whitelisted
@@ -23,6 +23,15 @@ user content.
    `0`, booleans and nulls under unknown fields are dropped, unknown archive
    member names become `member-<sha12>`, duplicate archive member names are
    rejected, and path traversal / absolute member names are rejected.
+   JSON is parsed with a strict parser: duplicate object keys at any nesting
+   level (JSONL lines and JSON members inside ZIPs alike) are rejected before a
+   dict is built, so a later value can never silently overwrite an earlier
+   one.  Non-standard constants (`NaN`, `Infinity`, `-Infinity`) and floats
+   that overflow to infinity (e.g. `1e999`) are rejected; the sanitiser
+   replaces any surviving non-finite number with a finite zero.  ZIP archive
+   comments, member comments and member extra fields are rejected unless
+   empty; the MinerU builder writes fresh `ZipInfo` objects so source ZIP
+   metadata is never copied into a committed fixture.
 3. **Commit.** The transformed files and `fixtures.json` are committed under
    `tests/fixtures/providers/`.  They are the only provider evidence in the
    repository.
@@ -50,8 +59,9 @@ synthetic/structural allow-list (with enum words accepted only under explicit
 enum keys), checks numbers only appear under whitelisted fields, checks
 booleans/nulls only appear under their explicit field whitelists, scans
 **every ZIP member regardless of suffix** (including `_model.json` and unknown
-binary members), rejects duplicate member names and unsafe or traversal member
-names, checks image bytes are the synthetic placeholder, checks no UUID or
+binary members), rejects duplicate member names, non-finite numbers (raw text and parsed
+values), duplicate JSON object keys, non-empty ZIP archive/member comments
+and member extra fields, and unsafe or traversal member names, checks image bytes are the synthetic placeholder, checks no UUID or
 signed URL remains, and verifies deterministic rebuild.  The mandatory tests
 are **never skipped**.
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -10,7 +9,7 @@ from typing import Any
 from . import __version__
 from .preflight import FEATURE_VERSION
 from .routing import ROUTING_RULES_VERSION
-from .utils import sha256_file
+from .utils import loads_strict_json, sha256_file
 from .version import SCHEMA_VERSION
 
 DEFAULT_SCHEMA_VERSION = SCHEMA_VERSION
@@ -189,7 +188,10 @@ def verify_manifest_artifacts(
             problems.append(f"manifest digest does not match the file on disk: {name}")
     document: Any = None
     try:
-        document = json.loads((root / "document.json").read_text(encoding="utf-8"))
+        document = loads_strict_json(
+            (root / "document.json").read_text(encoding="utf-8"),
+            label="Canonical document",
+        )
     except (OSError, ValueError):
         problems.append("document.json is missing or unreadable while verifying the manifest")
     if isinstance(document, dict):

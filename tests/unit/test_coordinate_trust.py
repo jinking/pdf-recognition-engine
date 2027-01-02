@@ -18,6 +18,7 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 
+import pdf_recognition_engine.engine as engine_module
 from pdf_recognition_engine.adapters.base import page_context_from_input
 from pdf_recognition_engine.adapters.mineru_v4 import MinerUCloudV4Adapter
 from pdf_recognition_engine.adapters.paddle_v2 import PaddleAIStudioJobsV2Adapter
@@ -34,6 +35,7 @@ from pdf_recognition_engine.regions import (
     expected_render_pixels,
     verify_page_geometry,
 )
+from pdf_recognition_engine.utils import dumps_strict_json, loads_strict_json
 
 
 def make_context(**overrides) -> PageContext:
@@ -800,3 +802,366 @@ def evaluation_finite(value) -> bool:
     if isinstance(value, float):
         return math.isfinite(value)
     return True
+
+
+# ------------------------------------------- Round 2 P1-2 / P1-3 / P2-1
+def _reject_json_constant(token: str):
+    raise ValueError(f"non-standard JSON constant {token!r}")
+
+
+def strict_json_loads(text: str):
+    """Parse RFC 8259 JSON; fail on NaN / Infinity / -Infinity."""
+
+    return json.loads(text, parse_constant=_reject_json_constant)
+
+
+class ReplayMinerUProvider:
+    provider_name = "mineru"
+
+    def __init__(self, payload: bytes):
+        self.payload = payload
+
+    def capabilities(self):
+        raise NotImplementedError
+
+    def parse_page(self, page: PageInput, task_type: str) -> ProviderResult:
+        raw_asset, raw_warnings = archive_provider_payload(
+            page.document_dir,
+            provider="mineru",
+            page_number=page.page_number,
+            payload=self.payload,
+            suffix=".zip",
+            asset_type="provider_raw_zip",
+            api_version="api/v4",
+            model="vlm",
+            task_type=task_type,
+        )
+        context = page_context_from_input(
+            page,
+            payload_asset_id=raw_asset["asset_id"] if raw_asset else None,
+        )
+        result = MinerUCloudV4Adapter().parse(self.payload, context)
+        return ProviderResult(
+            provider="mineru",
+            model_sku="vlm",
+            api_version="api/v4",
+            blocks=result.blocks,
+            raw_response_sha256=hashlib.sha256(self.payload).hexdigest(),
+            warnings=raw_warnings + result.warnings,
+            status="success" if result.blocks else "partial",
+            assets=[raw_asset] if raw_asset else [],
+            regions=[region.to_dict() for region in result.regions],
+            adapter_metadata=result.to_metadata(),
+        )
+
+
+def make_hybrid_pdf(
+    path: Path, width: float = 420.0, height: float = 600.0
+) -> None:
+    """A PDF with a native text layer and an embedded image (route: mineru_vlm)."""
+
+    from PIL import Image
+
+    image_bytes = io.BytesIO()
+    bitmap = Image.new("RGB", (int(width * 2), int(height * 2)), "white")
+    bitmap.save(image_bytes, format="PNG")
+    document = fitz.open()
+    page = document.new_page(width=width, height=height)
+    page.insert_text((20, 30), "hybrid text layer probe", fontsize=12)
+    page.insert_image(
+        fitz.Rect(20, 80, width - 20, height - 60), stream=image_bytes.getvalue()
+    )
+    document.save(path)
+    document.close()
+
+
+NON_FINITE_COORDINATES = [
+    pytest.param(math.nan, id="nan"),
+    pytest.param(math.inf, id="infinity"),
+    pytest.param(-math.inf, id="negative-infinity"),
+]
+
+
+@pytest.mark.parametrize("coordinate", NON_FINITE_COORDINATES)
+def test_full_pipeline_paddle_non_finite_coordinate_is_strict_json(
+    tmp_path: Path, coordinate: float
+) -> None:
+    pdf_path = tmp_path / "scanned.pdf"
+    make_real_pdf(pdf_path, 420.0, 600.0, scanned=True)
+    payload = sized_paddle_payload(
+        840, 1200, polygon=[[10, 20], [coordinate, 20], [coordinate, 60], [10, 60]]
+    )
+    provider = ReplayPaddleProvider(payload)
+    settings = Settings(
+        cache_dir=tmp_path / "cache", output_dir=tmp_path / "out", render_dpi=144
+    )
+
+    document = run_document(
+        pdf_path,
+        tmp_path / "out",
+        settings=settings,
+        providers={"paddle_text_ocr": provider, "paddle_structure": provider},
+    )
+
+    page = document["pages"][0]
+    assert page["status"] == "completed"
+    assert len(page["regions"]) == 1
+    region = page["regions"][0]
+    assert region["alignment_status"] == "unverified"
+    assert region["bbox"] is None
+    assert region["provider_bbox"]["coordinates"] == []
+    assert region["provider_bbox"]["coordinates_status"] == "invalid_non_finite"
+    assert page["blocks"][0]["bbox"] is None
+    assert any("coordinate_invalid" in warning for warning in page["warnings"])
+
+    target = tmp_path / "out" / f"doc_{hashlib.sha256(pdf_path.read_bytes()).hexdigest()[:20]}"
+    digest = hashlib.sha256(payload).hexdigest()
+    raw_path = target / "provider" / "paddleocr" / "page-0001.jsonl"
+    assert raw_path.read_bytes() == payload
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == digest
+    raw_assets = [asset for asset in document["assets"] if asset["type"] == "provider_raw_json"]
+    assert len(raw_assets) == 1
+    assert raw_assets[0]["sha256"] == digest
+    index = json.loads((target / "provider" / "index.json").read_text(encoding="utf-8"))
+    assert index["entries"][0]["sha256"] == digest
+
+    text = (target / "document.json").read_text(encoding="utf-8")
+    parsed = strict_json_loads(text)
+    assert parsed["pages"][0]["regions"][0]["provider_bbox"]["coordinates"] == []
+    assert "NaN" not in text
+    assert "Infinity" not in text
+    assert "dumps_strict_json" in globals()
+    assert dumps_strict_json(document, label="Canonical document")
+
+
+@pytest.mark.parametrize("coordinate", NON_FINITE_COORDINATES)
+def test_full_pipeline_mineru_non_finite_coordinate_is_strict_json(
+    tmp_path: Path, coordinate: float
+) -> None:
+    pdf_path = tmp_path / "hybrid.pdf"
+    make_hybrid_pdf(pdf_path, 420.0, 600.0)
+    payload = mineru_zip(
+        [mineru_item([100, 100, coordinate, 150])], page_size=[420.0, 600.0]
+    )
+    provider = ReplayMinerUProvider(payload)
+    settings = Settings(
+        cache_dir=tmp_path / "cache", output_dir=tmp_path / "out", render_dpi=144
+    )
+
+    document = run_document(
+        pdf_path,
+        tmp_path / "out",
+        settings=settings,
+        providers={"mineru_vlm": provider},
+    )
+
+    page = document["pages"][0]
+    assert page["status"] == "completed"
+    assert page["route"] == "mixed"
+    regions = [
+        region
+        for region in page["regions"]
+        if region["provider_payload_asset_id"] == "provider/mineru/page-0001.zip"
+    ]
+    assert len(regions) == 1
+    region = regions[0]
+    assert region["alignment_status"] == "unverified"
+    assert region["bbox"] is None
+    assert region["provider_bbox"]["coordinates"] == []
+    assert region["provider_bbox"]["coordinates_status"] == "invalid_non_finite"
+    provider_blocks = [
+        block
+        for block in page["blocks"]
+        if (block.get("source_region") or {}).get("region_id") == region["region_id"]
+    ]
+    assert len(provider_blocks) == 1
+    assert provider_blocks[0]["bbox"] is None
+    assert any("coordinate_invalid" in warning for warning in page["warnings"])
+
+    target = tmp_path / "out" / f"doc_{hashlib.sha256(pdf_path.read_bytes()).hexdigest()[:20]}"
+    digest = hashlib.sha256(payload).hexdigest()
+    raw_path = target / "provider" / "mineru" / "page-0001.zip"
+    assert raw_path.read_bytes() == payload
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == digest
+    raw_assets = [asset for asset in document["assets"] if asset["type"] == "provider_raw_zip"]
+    assert len(raw_assets) == 1
+    assert raw_assets[0]["sha256"] == digest
+    index = json.loads((target / "provider" / "index.json").read_text(encoding="utf-8"))
+    assert index["entries"][0]["sha256"] == digest
+
+    text = (target / "document.json").read_text(encoding="utf-8")
+    parsed = strict_json_loads(text)
+    assert parsed["pages"][0]["regions"][0]["provider_bbox"]["coordinates"] == []
+    assert "NaN" not in text
+    assert "Infinity" not in text
+    assert dumps_strict_json(document, label="Canonical document")
+
+
+def test_strict_json_helpers_reject_non_finite_values() -> None:
+    for constant in ("NaN", "Infinity", "-Infinity"):
+        with pytest.raises(ValueError):
+            loads_strict_json('{"value": ' + constant + "}")
+    with pytest.raises(ValueError, match="non-standard JSON"):
+        dumps_strict_json({"value": math.nan}, label="Test document")
+    with pytest.raises(ValueError, match="non-standard JSON"):
+        dumps_strict_json({"value": math.inf}, label="Test document")
+    with pytest.raises(ValueError, match="non-standard JSON"):
+        dumps_strict_json({"nested": [1, -math.inf]}, label="Test document")
+
+
+def test_engine_fails_explicitly_on_residual_non_finite_number(
+    tmp_path: Path, monkeypatch
+) -> None:
+    pdf_path = tmp_path / "scanned.pdf"
+    make_real_pdf(pdf_path, 420.0, 600.0, scanned=True)
+    payload = sized_paddle_payload(840, 1200, box=[10, 20, 110, 60])
+    provider = ReplayPaddleProvider(payload)
+    settings = Settings(
+        cache_dir=tmp_path / "cache", output_dir=tmp_path / "out", render_dpi=144
+    )
+    original_build = engine_module.build_document_json
+
+    def poisoned_build(**kwargs):
+        document = original_build(**kwargs)
+        document["quality_summary"]["warnings"].append(float("nan"))
+        return document
+
+    monkeypatch.setattr(engine_module, "build_document_json", poisoned_build)
+    monkeypatch.setattr(
+        engine_module, "validate_document", lambda document, schema_path=None: []
+    )
+
+    with pytest.raises(ValueError, match="non-standard JSON numeric"):
+        run_document(
+            pdf_path,
+            tmp_path / "out",
+            settings=settings,
+            providers={"paddle_text_ocr": provider, "paddle_structure": provider},
+        )
+
+    target = tmp_path / "out" / f"doc_{hashlib.sha256(pdf_path.read_bytes()).hexdigest()[:20]}"
+    assert not target.exists()
+    assert not list((tmp_path / "out").rglob("document.json"))
+    assert not list((tmp_path / "out").rglob("manifest.json"))
+
+
+INVALID_MINERU_PAGE_SIZES = [
+    pytest.param([math.nan, 200], id="nan-width"),
+    pytest.param([math.inf, 200], id="infinity-width"),
+    pytest.param([-math.inf, 200], id="negative-infinity-width"),
+    pytest.param([0, 200], id="zero-width"),
+    pytest.param([-100, 200], id="negative-width"),
+    pytest.param([100, 0], id="zero-height"),
+    pytest.param([100, -200], id="negative-height"),
+    pytest.param(["100", "200"], id="numeric-strings"),
+    pytest.param(["abc", 200], id="non-numeric-string"),
+    pytest.param([None, 200], id="null-width"),
+    pytest.param([True, 200], id="boolean-width"),
+]
+
+
+@pytest.mark.parametrize("page_size", INVALID_MINERU_PAGE_SIZES)
+def test_mineru_invalid_layout_page_size_is_unverified_without_default(
+    page_size: list,
+) -> None:
+    payload = mineru_zip([mineru_item([100, 100, 500, 150])], page_size=page_size)
+    result = MinerUCloudV4Adapter().parse(payload, make_context())
+
+    region = result.regions[0]
+    assert region.alignment_status == "unverified"
+    assert region.bbox is None
+    assert region.provider_bbox is not None
+    # The raw provider bbox is preserved, not clipped to zero or a default page.
+    assert region.provider_bbox["coordinates"] == [100, 100, 500, 150]
+    assert result.blocks[0]["bbox"] is None
+    assert result.extra["layout_page_size_status"] == "invalid"
+    assert result.extra["layout_page_sizes_pt"] == [None]
+    assert result.extra["layout_page_size_problems"]
+    joined = "\n".join(result.warnings)
+    assert "page_size" in joined
+    assert "provider page geometry is not trusted" in joined
+    assert "not mapped to the local page" in joined
+    assert "page_geometry_mismatch" in joined
+
+
+def test_mineru_valid_layout_page_size_still_verified() -> None:
+    result = MinerUCloudV4Adapter().parse(
+        mineru_zip([mineru_item([100, 100, 500, 150])], page_size=[100.0, 200.0]),
+        make_context(),
+    )
+
+    region = result.regions[0]
+    assert region.alignment_status == "verified"
+    assert region.bbox is not None
+    assert region.bbox["coordinates"] == [20.0, 40.0, 100.0, 60.0]
+    assert result.extra["layout_page_sizes_pt"] == [[100.0, 200.0]]
+    assert result.extra["layout_page_size_problems"] == []
+    assert "layout_page_size_status" not in result.extra
+    assert result.warnings == []
+
+
+def test_mineru_valid_layout_page_size_cropbox_rotation_still_verified(
+    tmp_path: Path,
+) -> None:
+    pdf_path = tmp_path / "cropped-rotated.pdf"
+    make_real_pdf(
+        pdf_path, 400.0, 500.0, cropbox=(50.0, 60.0, 250.0, 360.0), rotation=90
+    )
+    page_input, context = real_page_input(pdf_path, tmp_path / "ingest", 144)
+    assert page_input.rotation == 90
+    assert (page_input.page_width, page_input.page_height) == (200.0, 300.0)
+    assert (page_input.pixel_width, page_input.pixel_height) == (600, 400)
+
+    result = MinerUCloudV4Adapter().parse(
+        mineru_zip(
+            [mineru_item([100, 100, 500, 150])], page_size=[300.0, 200.0]
+        ),
+        context,
+    )
+
+    region = result.regions[0]
+    assert region.alignment_status == "verified"
+    assert region.bbox is not None
+    assert region.bbox["coordinates"] == [60.0, 40.0, 300.0, 60.0]
+    assert result.blocks[0]["bbox"] == [20.0, 150.0, 30.0, 270.0]
+    assert result.extra["layout_page_sizes_pt"] == [[300.0, 200.0]]
+    assert result.warnings == []
+
+
+def test_engine_assesses_page_geometry_once_per_page(
+    tmp_path: Path, monkeypatch
+) -> None:
+    pdf_path = tmp_path / "scanned.pdf"
+    make_real_pdf(pdf_path, 420.0, 600.0, scanned=True)
+    payload = sized_paddle_payload(840, 1200, box=[10, 20, 110, 60])
+    provider = ReplayPaddleProvider(payload)
+    settings = Settings(
+        cache_dir=tmp_path / "cache", output_dir=tmp_path / "out", render_dpi=144
+    )
+    calls = {"assess": 0, "context": 0}
+    original_assess = engine_module.assess_page_geometry
+    original_context = engine_module.PageContext
+
+    def counting_assess(context):
+        calls["assess"] += 1
+        return original_assess(context)
+
+    def counting_context(*args, **kwargs):
+        calls["context"] += 1
+        return original_context(*args, **kwargs)
+
+    monkeypatch.setattr(engine_module, "assess_page_geometry", counting_assess)
+    monkeypatch.setattr(engine_module, "PageContext", counting_context)
+
+    document = run_document(
+        pdf_path,
+        tmp_path / "out",
+        settings=settings,
+        providers={"paddle_text_ocr": provider, "paddle_structure": provider},
+    )
+
+    assert calls == {"assess": 1, "context": 1}
+    page = document["pages"][0]
+    process_page = document["processing"]["pages"][0]
+    assert page["page_geometry"] == process_page["page_geometry"]
+    assert page["regions"][0]["alignment_status"] == "verified"

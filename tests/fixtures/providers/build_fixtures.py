@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import re
 import zipfile
 from pathlib import Path
@@ -42,7 +43,7 @@ SYNTHETIC_URL_TEMPLATE = "https://example.invalid/redacted-{index:03d}"
 SYNTHETIC_MARKDOWN_TEMPLATE = "# 示例标题\n\n示例文本 {index:03d}"
 SYNTHETIC_TABLE_CELL_TEMPLATE = "示例表格单元 {index:03d}"
 SYNTHETIC_IMAGE_BYTES = b"\xff\xd8\xff\xe0synthetic-image-placeholder\xff\xd9"
-SANITIZER_VERSION = "4.0.0"
+SANITIZER_VERSION = "5.0.0"
 
 _UUID_RE = re.compile(
     r"(?<![0-9a-fA-F])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
@@ -376,6 +377,135 @@ def sha256_bytes(payload: bytes) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+# ---------------------------------------------------------------------------
+# Strict JSON parsing
+# ---------------------------------------------------------------------------
+class DuplicateJsonKeyError(ValueError):
+    """Raised when a JSON object contains the same key more than once."""
+
+    def __init__(self, key: str) -> None:
+        super().__init__(f"duplicate JSON object key {key!r}")
+        self.key = key
+
+
+class NonFiniteJsonNumberError(ValueError):
+    """Raised for JSON numeric tokens that are non-finite or not standard JSON."""
+
+
+class _AnnotatedObject(dict):
+    def __init__(self) -> None:
+        super().__init__()
+        self.duplicate_keys: list[str] = []
+
+
+def _strict_object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: set[str] = set()
+    for key, _value in pairs:
+        if key in seen:
+            # Reject before returning an object: the duplicate key must never
+            # be silently resolved by last-wins overwriting.
+            raise DuplicateJsonKeyError(key)
+        seen.add(key)
+    return dict(pairs)
+
+
+def _annotated_object_pairs(pairs: list[tuple[str, Any]]) -> _AnnotatedObject:
+    obj = _AnnotatedObject()
+    for key, value in pairs:
+        if key in obj:
+            obj.duplicate_keys.append(key)
+        else:
+            obj[key] = value
+    return obj
+
+
+def _find_duplicate_path(node: Any, prefix: str = "") -> str | None:
+    if isinstance(node, _AnnotatedObject):
+        if node.duplicate_keys:
+            key = node.duplicate_keys[0]
+            return f"{prefix}.{key}" if prefix else str(key)
+        for key, child in node.items():
+            path = _find_duplicate_path(child, f"{prefix}.{key}" if prefix else str(key))
+            if path:
+                return path
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            path = _find_duplicate_path(item, f"{prefix}[{index}]")
+            if path:
+                return path
+    return None
+
+
+def _locate_duplicate_path(text: str) -> str | None:
+    try:
+        annotated = json.loads(text, object_pairs_hook=_annotated_object_pairs)
+    except (TypeError, ValueError):
+        return None
+    return _find_duplicate_path(annotated)
+
+
+def _reject_non_standard_constant(token: str) -> Any:
+    raise NonFiniteJsonNumberError(f"non-standard JSON constant {token!r}")
+
+
+def _parse_finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise NonFiniteJsonNumberError(f"numeric literal {token[:40]!r} is not finite")
+    return value
+
+
+def _parse_finite_int(token: str) -> int:
+    value = int(token)
+    try:
+        finite = math.isfinite(float(value))
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise NonFiniteJsonNumberError(f"integer literal {token[:40]!r} exceeds the finite float range")
+    return value
+
+
+def parse_json_strict(text: str, *, source: str) -> Any:
+    """Parse JSON, rejecting duplicate keys and non-finite numbers.
+
+    Duplicate keys are rejected inside ``object_pairs_hook`` before an object
+    is returned, so a later value can never hide an earlier one.  NaN,
+    Infinity, -Infinity and numeric literals that overflow to infinity are
+    rejected as well.
+    """
+
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_strict_object_pairs,
+            parse_constant=_reject_non_standard_constant,
+            parse_float=_parse_finite_float,
+            parse_int=_parse_finite_int,
+        )
+    except DuplicateJsonKeyError as exc:
+        path = _locate_duplicate_path(text)
+        suffix = f" at {path}" if path else ""
+        raise ValueError(
+            f"{source}: duplicate JSON object key {exc.key!r}{suffix}"
+        ) from None
+    except NonFiniteJsonNumberError as exc:
+        raise ValueError(f"{source}: non-finite JSON number ({exc})") from None
+
+
+def _is_finite_number(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        try:
+            return math.isfinite(float(value))
+        except OverflowError:
+            return False
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return False
+
+
 def synthetic_text(index: int) -> str:
     return SYNTHETIC_TEXT_TEMPLATE.format(index=index)
 
@@ -596,6 +726,10 @@ class _Sanitizer:
         if isinstance(value, bool):
             return value if key in _BOOL_KEYS else _DROP
         if isinstance(value, (int, float)):
+            # Non-finite numbers are never preserved, even under a whitelisted
+            # geometry/score key; they are replaced by a finite placeholder.
+            if not _is_finite_number(value):
+                return 0.0 if isinstance(value, float) else 0
             if key in _NUMBER_KEYS:
                 return value
             return 0 if isinstance(value, int) else 0.0
@@ -728,12 +862,13 @@ def _sanitize_archive_member_name(name: str, image_map: dict[str, str]) -> str:
 def build_paddle_fixture(source: Path, target: Path) -> dict[str, Any]:
     lines = source.read_text(encoding="utf-8").splitlines()
     sanitized_records: list[str] = []
-    for line in lines:
+    for line_no, line in enumerate(lines, start=1):
         if not line.strip():
             continue
-        sanitized = sanitize_paddle_payload(json.loads(line))
+        payload = parse_json_strict(line, source=f"{source.name}:line{line_no}")
+        sanitized = sanitize_paddle_payload(payload)
         sanitized_records.append(
-            json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"))
+            json.dumps(sanitized, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
         )
     data = ("\n".join(sanitized_records) + "\n").encode("utf-8")
     target.write_bytes(data)
@@ -814,11 +949,15 @@ def build_mineru_fixture(source: Path, target: Path) -> dict[str, Any]:
         synthetic_name = _sanitize_archive_member_name(name, image_map)
         payload = members[name]
         if suffix == ".json":
-            parsed = json.loads(payload.decode("utf-8"))
+            try:
+                text_payload = payload.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"{source.name}:{name}: JSON is not valid UTF-8") from exc
+            parsed = parse_json_strict(text_payload, source=f"{source.name}:{name}")
             parsed = _limit_to_first_page(basename, parsed)
             sanitized = sanitize_json_payload(parsed, image_map)
             output_members[synthetic_name] = json.dumps(
-                sanitized, ensure_ascii=False, separators=(",", ":")
+                sanitized, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             ).encode("utf-8")
         elif basename == "full.md" or suffix in {".md", ".txt", ".html"}:
             output_members[synthetic_name] = synthetic_markdown(0).encode("utf-8")
@@ -829,6 +968,8 @@ def build_mineru_fixture(source: Path, target: Path) -> dict[str, Any]:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(output_members):
+            # Fresh ZipInfo objects deliberately discard every source ZIP
+            # comment/extra field; only canonical deterministic metadata remains.
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o600 << 16
@@ -864,9 +1005,11 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
     The scanner is default-deny and mirrors the sanitiser: strings must match a
     synthetic token or a structural enum in an enum field; object keys must be
     whitelisted structural names (or synthetic); numbers are only accepted
-    under structural geometry/score keys; booleans and nulls are accepted only
-    under their explicit field whitelists; every ZIP member is inspected
-    regardless of suffix and duplicate member names are rejected.
+    under structural geometry/score keys and must be finite; booleans and nulls
+    are accepted only under their explicit field whitelists; duplicate JSON
+    object keys and non-standard JSON numbers are rejected; ZIP member comments,
+    member extra fields, the archive comment and duplicate member names are
+    rejected; every ZIP member is inspected regardless of suffix.
     """
 
     findings: list[str] = []
@@ -888,6 +1031,9 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
                     f"{name}:{path}: boolean under non-whitelisted field {key!r}"
                 )
         elif isinstance(value, (int, float)):
+            if not _is_finite_number(value):
+                findings.append(f"{name}:{path}: non-finite numeric value")
+                return
             synthetic_zero = key is not None and bool(_REDACTED_KEY_RE.fullmatch(key)) and value == 0
             if key not in _NUMBER_KEYS and not synthetic_zero:
                 findings.append(
@@ -906,6 +1052,11 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
 
     if name.endswith(".zip"):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            # ZIP metadata policy: no archive comment, member comment or member
+            # extra field is accepted.  The fixture builder writes fresh
+            # ZipInfo objects, so any metadata here is unapproved residue.
+            if archive.comment:
+                findings.append(f"{name}: unexpected ZIP archive comment")
             seen_members: set[str] = set()
             for info in archive.infolist():
                 member = info.filename
@@ -915,6 +1066,10 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
                     )
                     continue
                 seen_members.add(member)
+                if info.comment:
+                    findings.append(f"{name}:{member}: unexpected ZIP member comment")
+                if info.extra:
+                    findings.append(f"{name}:{member}: unexpected ZIP member extra field")
                 if not _archive_member_name_is_safe(member):
                     findings.append(
                         f"{name}:{member}: unsafe or non-whitelisted archive member name"
@@ -924,9 +1079,14 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
                 suffix = _member_suffix(member)
                 if suffix == ".json":
                     try:
-                        parsed = json.loads(payload.decode("utf-8"))
-                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        text_payload = payload.decode("utf-8")
+                    except UnicodeDecodeError:
                         findings.append(f"{name}:{member}: invalid JSON")
+                        continue
+                    try:
+                        parsed = parse_json_strict(text_payload, source=f"{name}:{member}")
+                    except ValueError as exc:
+                        findings.append(str(exc))
                         continue
                     check_value(parsed, member)
                 elif member == "full.md" or suffix in {".md", ".txt", ".html"}:
@@ -944,7 +1104,11 @@ def scan_fixture_text_for_residue(name: str, data: bytes) -> list[str]:
         for line_no, line in enumerate(data.decode("utf-8").splitlines(), start=1):
             if not line.strip():
                 continue
-            parsed = json.loads(line)
+            try:
+                parsed = parse_json_strict(line, source=f"{name}:line{line_no}")
+            except ValueError as exc:
+                findings.append(str(exc))
+                continue
             check_value(parsed, f"line{line_no}")
     return findings
 
@@ -1015,15 +1179,24 @@ def main(argv: list[str] | None = None) -> int:
         for source_name in ("paddle_p0001_ocrv6.jsonl", "paddle_p0001_structurev3.jsonl"):
             source_path = audit / "paddle_raw" / source_name
             if source_path.exists():
-                for line in source_path.read_text(encoding="utf-8").splitlines():
+                for line_no, line in enumerate(
+                    source_path.read_text(encoding="utf-8").splitlines(), start=1
+                ):
                     if line.strip():
-                        collect_sensitive(json.loads(line))
+                        collect_sensitive(
+                            parse_json_strict(line, source=f"{source_name}:line{line_no}")
+                        )
         raw_zip = audit / "mineru_raw" / "mineru_pdf6p.zip"
         if raw_zip.exists():
             with zipfile.ZipFile(raw_zip) as archive:
                 for member in archive.namelist():
                     if member.endswith(".json"):
-                        collect_sensitive(json.loads(archive.read(member).decode("utf-8")))
+                        collect_sensitive(
+                            parse_json_strict(
+                                archive.read(member).decode("utf-8"),
+                                source=f"mineru_pdf6p.zip:{member}",
+                            )
+                        )
                     elif member.endswith(".md"):
                         for line in archive.read(member).decode("utf-8", "replace").splitlines():
                             if len(line.strip()) >= 4:
@@ -1044,19 +1217,25 @@ def main(argv: list[str] | None = None) -> int:
 
             if entry["file"].endswith(".zip"):
                 with zipfile.ZipFile(io.BytesIO(payload)) as archive:
-                    for member in archive.namelist():
+                    for info in archive.infolist():
+                        member = info.filename
                         if member.endswith(".json"):
                             collect_sanitized(
-                                json.loads(archive.read(member).decode("utf-8"))
+                                parse_json_strict(
+                                    archive.read(info).decode("utf-8"),
+                                    source=f"{entry['file']}:{member}",
+                                )
                             )
                         elif member.endswith((".md", ".txt", ".html")):
                             sanitized_values.append(
-                                archive.read(member).decode("utf-8", errors="replace")
+                                archive.read(info).decode("utf-8", errors="replace")
                             )
             else:
-                for line in payload.decode("utf-8").splitlines():
+                for line_no, line in enumerate(payload.decode("utf-8").splitlines(), start=1):
                     if line.strip():
-                        collect_sanitized(json.loads(line))
+                        collect_sanitized(
+                            parse_json_strict(line, source=f"{entry['file']}:line{line_no}")
+                        )
             leaked = [
                 token
                 for token in sensitive
@@ -1079,9 +1258,10 @@ def main(argv: list[str] | None = None) -> int:
         "fixtures": entries,
     }
     (output / "fixtures.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+        encoding="utf-8",
     )
-    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    print(json.dumps(manifest, ensure_ascii=False, indent=2, allow_nan=False))
     return 0
 
 

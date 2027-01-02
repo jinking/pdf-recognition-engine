@@ -1,6 +1,6 @@
 {
   "fixture_version": "2.0.0",
-  "sanitizer_version": "4.0.0",
+  "sanitizer_version": "5.0.0",
   "source": "P0 audit package audit/v1.1-p0 (local, never committed)",
   "classification": "desensitised real provider responses",
   "not_a_real_response": "these fixtures are transformed copies; the original audit package remains the only unmodified provider evidence",
@@ -11,7 +11,7 @@
       "provider": "paddleocr",
       "api_version": "api/v2",
       "desensitisation": "recursive whitelist sanitiser: every text, formula, table HTML, signed URL, log id and image name replaced; coordinates, scores and structural enums kept",
-      "sanitizer_version": "4.0.0",
+      "sanitizer_version": "5.0.0",
       "sha256": "1ebec7cc977c31c76a8a3435e5f3f8ddbdb8e68380b3dc60c07c2adc0e1efcc3",
       "bytes": 6107
     },
@@ -21,7 +21,7 @@
       "provider": "paddleocr",
       "api_version": "api/v2",
       "desensitisation": "recursive whitelist sanitiser: every text, formula, table HTML, signed URL, log id and image name replaced; coordinates, scores and structural enums kept",
-      "sanitizer_version": "4.0.0",
+      "sanitizer_version": "5.0.0",
       "sha256": "e8e135eef9f1e73323d5536b7254b6085cd619fabed23fd29f0282c40e5c3960",
       "bytes": 31586
     },
@@ -31,7 +31,7 @@
       "provider": "mineru",
       "api_version": "api/v4",
       "desensitisation": "recursive whitelist sanitiser: every member including model.json text and formulas, markdown, image names and image bytes replaced; document uuid replaced; page geometry, boxes, scores and structure kept",
-      "sanitizer_version": "4.0.0",
+      "sanitizer_version": "5.0.0",
       "members": [
         "document_content_list.json",
         "document_content_list_v2.json",

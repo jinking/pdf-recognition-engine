@@ -17,6 +17,7 @@ import pymupdf as fitz
 import pytest
 
 import pdf_recognition_engine.engine as engine_module
+import pdf_recognition_engine.evidence as evidence_module
 import pdf_recognition_engine.providers.mineru as mineru_module
 from pdf_recognition_engine.config import Settings
 from pdf_recognition_engine.engine import run_document
@@ -1165,3 +1166,217 @@ def test_engine_failed_attempt_keeps_raw_zip_when_provider_index_is_corrupt(
     assert attempt["raw_payload_bytes"] == len(zip_bytes)
     assert (root / "provider" / "mineru" / "page-0001.zip").read_bytes() == zip_bytes
     assert index_path.read_text(encoding="utf-8") == "{not valid json"
+
+
+# ------------------------------------- Round 2 P1-4 provider index recovery
+class IndexDamagingProvider(ArchiveThenSucceedProvider):
+    """Archives a valid payload and then damages the provider index/evidence."""
+
+    def __init__(self, payload: bytes, *, damage: str):
+        super().__init__(payload)
+        self.damage = damage
+
+    def parse_page(self, page, task_type):
+        result = super().parse_page(page, task_type)
+        root = page.document_dir
+        assert root is not None
+        index_path = root / "provider" / "index.json"
+        archived = (
+            root / "provider" / self.provider_name / f"page-{page.page_number:04d}.jsonl"
+        )
+        if self.damage == "corrupt":
+            index_path.write_text("{not valid json", encoding="utf-8")
+        elif self.damage == "tamper":
+            archived.write_bytes(b"tampered provider evidence")
+            index_path.write_text("{not valid json", encoding="utf-8")
+        elif self.damage == "delete":
+            archived.unlink()
+            index_path.write_text("{not valid json", encoding="utf-8")
+        else:  # pragma: no cover - guard against typos in tests
+            raise AssertionError(f"unknown damage mode: {self.damage}")
+        return result
+
+
+def test_provider_index_recovery_scenario_a_normal_run(tmp_path: Path) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    payload = b'{"result": {"kept": true}}\n'
+    document = run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(payload)},
+    )
+
+    target, staging, previous = _published_paths(tmp_path, source)
+    assert not staging.exists()
+    assert not previous.exists()
+    manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["artifact_state"] == "published"
+
+    raw_assets = [
+        asset for asset in document["assets"] if asset["type"] == "provider_raw_json"
+    ]
+    assert len(raw_assets) == 1
+    raw_path = target / raw_assets[0]["path"]
+    assert raw_path.read_bytes() == payload
+    digest = hashlib.sha256(payload).hexdigest()
+    assert raw_assets[0]["sha256"] == digest
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == digest
+    index = json.loads((target / "provider" / "index.json").read_text(encoding="utf-8"))
+    assert "recovery" not in index
+    assert len(index["entries"]) == 1
+    assert index["entries"][0]["asset_id"] == raw_assets[0]["asset_id"]
+    assert index["entries"][0]["sha256"] == digest
+    assert verify_asset_consistency(target, document["assets"]) == []
+
+
+def test_provider_index_recovery_scenario_b_corrupt_index_is_recovered(
+    tmp_path: Path, monkeypatch
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    payload = b'{"result": {"recoverable": true}}\n'
+    digest = hashlib.sha256(payload).hexdigest()
+    provider = IndexDamagingProvider(payload, damage="corrupt")
+
+    strict_values: list[bool] = []
+    original_load = evidence_module.load_provider_index
+
+    def spy_load(document_dir=None, *, strict=True):
+        strict_values.append(strict)
+        return original_load(document_dir, strict=strict)
+
+    monkeypatch.setattr(evidence_module, "load_provider_index", spy_load)
+
+    document = run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": provider},
+    )
+
+    # The run never falls back to load_provider_index(strict=False).
+    assert False not in strict_values
+    target, staging, previous = _published_paths(tmp_path, source)
+    assert not staging.exists()
+    assert not previous.exists()
+    manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["artifact_state"] == "published"
+
+    raw_path = target / "provider" / "paddleocr" / "page-0001.jsonl"
+    assert raw_path.read_bytes() == payload
+    assert hashlib.sha256(raw_path.read_bytes()).hexdigest() == digest
+    raw_assets = [
+        asset for asset in document["assets"] if asset["type"] == "provider_raw_json"
+    ]
+    assert len(raw_assets) == 1
+    assert raw_assets[0]["sha256"] == digest
+
+    index = json.loads((target / "provider" / "index.json").read_text(encoding="utf-8"))
+    assert index["entries"][0]["asset_id"] == "provider/paddleocr/page-0001.jsonl"
+    assert index["entries"][0]["sha256"] == digest
+    recovery = index["recovery"]
+    assert recovery["recovered_entries"] == 1
+    assert "corrupt" in recovery["reason"]
+    assert recovery["source"] == "trusted document assets + verified files on disk"
+    assert verify_asset_consistency(target, document["assets"]) == []
+
+
+def test_provider_index_recovery_scenario_c_tampered_file_is_rejected(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    payload = b'{"result": {"original": true}}\n'
+    provider = IndexDamagingProvider(payload, damage="tamper")
+
+    with pytest.raises(ProviderEvidenceError) as excinfo:
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": provider},
+        )
+
+    message = str(excinfo.value)
+    assert "could not be recovered" in message
+    assert "sha256 does not match" in message
+    target, staging, previous = _published_paths(tmp_path, source)
+    assert not target.exists()
+    assert not previous.exists()
+    assert not list((tmp_path / "out").rglob("document.json"))
+    assert not list((tmp_path / "out").rglob("manifest.json"))
+    assert not (staging / "checkpoint.document.json").exists()
+    # The corrupt index stays corrupt: it is not overwritten with a misleading index.
+    index_path = staging / "provider" / "index.json"
+    assert index_path.read_text(encoding="utf-8") == "{not valid json"
+    tampered = staging / "provider" / "paddleocr" / "page-0001.jsonl"
+    assert tampered.read_bytes() == b"tampered provider evidence"
+
+
+def test_provider_index_recovery_scenario_d_missing_file_is_rejected(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    payload = b'{"result": {"original": true}}\n'
+    provider = IndexDamagingProvider(payload, damage="delete")
+
+    with pytest.raises(ProviderEvidenceError) as excinfo:
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": provider},
+        )
+
+    message = str(excinfo.value)
+    assert "could not be recovered" in message
+    assert "trusted provider file is missing" in message
+    target, staging, _ = _published_paths(tmp_path, source)
+    assert not target.exists()
+    assert not list((tmp_path / "out").rglob("document.json"))
+    assert not (staging / "checkpoint.document.json").exists()
+    index_path = staging / "provider" / "index.json"
+    assert index_path.read_text(encoding="utf-8") == "{not valid json"
+    assert not (staging / "provider" / "paddleocr" / "page-0001.jsonl").exists()
+
+
+def test_provider_index_recovery_scenario_e_failure_preserves_published_artifact(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "scan.pdf"
+    make_scan_pdf(source)
+    first_payload = b'{"result": {"first": true}}\n'
+    run_document(
+        source,
+        tmp_path / "out",
+        settings=settings(tmp_path),
+        providers={"paddle_text_ocr": ArchiveThenSucceedProvider(first_payload)},
+    )
+    target, staging, previous = _published_paths(tmp_path, source)
+    old_document = (target / "document.json").read_bytes()
+    old_manifest = (target / "manifest.json").read_bytes()
+    old_raw = (target / "provider" / "paddleocr" / "page-0001.jsonl").read_bytes()
+
+    provider = IndexDamagingProvider(b'{"result": {"second": true}}\n', damage="tamper")
+    with pytest.raises(ProviderEvidenceError, match="could not be recovered"):
+        run_document(
+            source,
+            tmp_path / "out",
+            settings=settings(tmp_path),
+            providers={"paddle_text_ocr": provider},
+        )
+
+    # The previously published formal artifact is untouched.
+    assert (target / "document.json").read_bytes() == old_document
+    assert (target / "manifest.json").read_bytes() == old_manifest
+    assert json.loads(old_manifest)["artifact_state"] == "published"
+    assert (target / "provider" / "paddleocr" / "page-0001.jsonl").read_bytes() == old_raw
+    assert not previous.exists()
+    # The failed staging run is not promoted and has no candidate artifacts.
+    assert not (staging / "document.json").exists()
+    assert not (staging / "manifest.json").exists()
+    assert not (staging / "checkpoint.document.json").exists()
+    assert list((tmp_path / "out").rglob("document.json")) == [target / "document.json"]

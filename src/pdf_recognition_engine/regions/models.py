@@ -141,6 +141,29 @@ class PageContext:
         )
 
 
+def _is_finite_number(value: Any) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
+def _contains_non_finite_number(value: Any) -> bool:
+    """Return True when ``value`` contains NaN, Infinity or -Infinity."""
+
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return not _is_finite_number(value)
+    if isinstance(value, (list, tuple)):
+        return any(_contains_non_finite_number(item) for item in value)
+    if isinstance(value, dict):
+        return any(_contains_non_finite_number(item) for item in value.values())
+    return False
+
+
 def provider_bbox_dict(
     *,
     fmt: str,
@@ -154,23 +177,35 @@ def provider_bbox_dict(
     image_height: int | None = None,
     source_transform_id: str | None = None,
 ) -> dict[str, Any]:
-    """Build a ``providerBBox`` dictionary, retaining the raw provider values."""
+    """Build a ``providerBBox`` dictionary for the canonical document.
 
+    Finite raw provider coordinates are retained verbatim.  The canonical
+    document must be strict JSON (RFC 8259), so raw coordinates containing
+    NaN/Infinity cannot be emitted as numbers.  They are not clipped or
+    replaced by zero: the canonical representation keeps the frame metadata
+    and marks them explicitly with ``coordinates_status="invalid_non_finite"``
+    and an empty ``coordinates`` array, while the untouched raw provider
+    response remains in the archived evidence payload.
+    """
+
+    coordinates_safe = not _contains_non_finite_number(coordinates)
     payload: dict[str, Any] = {
         "format": fmt,
-        "coordinates": coordinates,
+        "coordinates": coordinates if coordinates_safe else [],
         "coordinate_system": coordinate_system,
         "coordinate_frame": coordinate_frame,
     }
+    if not coordinates_safe:
+        payload["coordinates_status"] = "invalid_non_finite"
     if source_field:
         payload["source_field"] = source_field
-    if page_width_pt is not None:
+    if page_width_pt is not None and _is_finite_number(page_width_pt):
         payload["page_width_pt"] = page_width_pt
-    if page_height_pt is not None:
+    if page_height_pt is not None and _is_finite_number(page_height_pt):
         payload["page_height_pt"] = page_height_pt
-    if image_width is not None:
+    if image_width is not None and _is_finite_number(image_width):
         payload["image_width"] = image_width
-    if image_height is not None:
+    if image_height is not None and _is_finite_number(image_height):
         payload["image_height"] = image_height
     if source_transform_id:
         payload["source_transform_id"] = source_transform_id
