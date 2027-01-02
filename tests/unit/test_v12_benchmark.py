@@ -7,7 +7,11 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from pdf_recognition_engine.benchmark_gt import load_sample_ground_truth
+from pdf_recognition_engine.benchmark_gt import (
+    GroundTruthBlock,
+    GroundTruthPage,
+    load_sample_ground_truth,
+)
 from pdf_recognition_engine.benchmark_metrics import (
     bbox_iou,
     compare_tables,
@@ -24,7 +28,12 @@ from pdf_recognition_engine.benchmark_v12 import (
     render_report_markdown,
     run_benchmark,
 )
-from pdf_recognition_engine.benchmark_v12_scoring import score_sample
+from pdf_recognition_engine.benchmark_v12_scoring import (
+    _score_formulas,
+    _score_reading_order,
+    _score_tables,
+    score_sample,
+)
 from pdf_recognition_engine.config import Settings
 from pdf_recognition_engine.providers.base import ProviderResult
 
@@ -154,6 +163,9 @@ def test_numeric_metric_extracts_dates_amounts_and_identifiers() -> None:
     assert metrics["identifier_accuracy"] == 0.5
     assert metrics["gt_tokens"] == 4
     assert metrics["numeric_field_accuracy"] == 0.5
+    assert metrics["numeric_field_recall"] == 0.5
+    assert metrics["numeric_field_precision"] == 2 / 3
+    assert metrics["numeric_field_f1"] == 4 / 7
 
     empty = numeric_metrics("no numbers here", "still none")
     assert empty["numeric_field_accuracy"] is None
@@ -410,6 +422,9 @@ def test_score_sample_computes_all_metric_groups_from_ground_truth(tmp_path: Pat
     assert metrics["text"]["cer"] == 0.0
     assert metrics["text"]["text_completeness"] == 1.0
     assert metrics["numeric"]["numeric_field_accuracy"] == 1.0
+    assert metrics["numeric"]["numeric_field_recall"] == 1.0
+    assert metrics["numeric"]["numeric_field_precision"] == 1.0
+    assert metrics["numeric"]["numeric_field_f1"] == 1.0
     assert metrics["table"]["cell_recognition_accuracy"] == 1.0
     assert metrics["table"]["structure_complete_rate"] == 1.0
     assert metrics["formula"]["exact_match_rate"] == 1.0
@@ -616,3 +631,85 @@ def test_v12_cli_runs_selected_modes_and_rejects_unknown_modes(tmp_path: Path, c
     )
     assert bad_code == 1
     assert json.loads(capsys.readouterr().out)["status"] == "failed"
+
+
+
+def test_formula_missing_is_counted_as_structure_error() -> None:
+    reference = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        formulas=[
+            GroundTruthBlock(
+                block_type="equation",
+                bbox_pt=[10, 10, 100, 40],
+                latex="x^2 + 1",
+            )
+        ],
+    )
+    scored = _score_formulas({"blocks": []}, reference)
+    assert scored["formulas_expected"] == 1
+    assert scored["formulas_missing"] == 1
+    assert scored["formulas_matched"] == 0
+    assert scored["formulas_structure_error"] == 1
+
+
+def test_reading_order_accuracy_penalizes_unmatched_reference_blocks() -> None:
+    reference = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        text_blocks=[
+            GroundTruthBlock("text", "A", [0, 0, 20, 10], 1),
+            GroundTruthBlock("text", "B", [0, 20, 20, 30], 2),
+            GroundTruthBlock("text", "C", [0, 40, 20, 50], 3),
+        ],
+    )
+    predicted = {
+        "blocks": [
+            {"type": "paragraph", "text": "A", "bbox": [0, 0, 20, 10], "reading_order": 1},
+            {"type": "paragraph", "text": "B", "bbox": [0, 20, 20, 30], "reading_order": 2},
+        ]
+    }
+    scored = _score_reading_order(predicted, reference)
+    assert scored["blocks_expected"] == 3
+    assert scored["blocks_matched"] == 2
+    assert scored["block_match_coverage"] == 2 / 3
+    assert scored["pairs_expected"] == 3
+    assert scored["pairs_concordant"] == 1
+
+
+def test_table_matching_is_one_to_one() -> None:
+    table_html = "<table><tr><td>A</td></tr></table>"
+    reference = GroundTruthPage(
+        page_number=1,
+        annotation_status="source_verified",
+        tables=[
+            GroundTruthBlock("table", bbox_pt=[0, 0, 100, 50], html=table_html),
+            GroundTruthBlock("table", bbox_pt=[0, 0, 100, 50], html=table_html),
+        ],
+    )
+    predicted = {
+        "blocks": [
+            {
+                "type": "table",
+                "bbox": [0, 0, 100, 50],
+                "table": {
+                    "row_count": 1,
+                    "column_count": 1,
+                    "cells": [
+                        {
+                            "row_index": 0,
+                            "column_index": 0,
+                            "row_span": 1,
+                            "column_span": 1,
+                            "text": "A",
+                        }
+                    ],
+                },
+            }
+        ]
+    }
+    scored = _score_tables(predicted, reference)
+    assert scored["tables_expected"] == 2
+    assert scored["scored_tables"] == 2
+    assert scored["cells_expected"] == 2
+    assert scored["cells_recognized"] == 1

@@ -420,11 +420,24 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
             for key in pooled[category]:
                 pooled[category][key] += int(counts.get(key) or 0)
     total_gt = sum(item["gt_tokens"] for item in pooled.values())
-    total_matched = sum(item["matched_gt"] for item in pooled.values())
+    total_pred = sum(item["pred_tokens"] for item in pooled.values())
+    total_matched_gt = sum(item["matched_gt"] for item in pooled.values())
+    total_matched_pred = sum(item["matched_pred"] for item in pooled.values())
+    numeric_recall = total_matched_gt / total_gt if total_gt else None
+    numeric_precision = total_matched_pred / total_pred if total_pred else None
+    numeric_f1 = (
+        2 * numeric_precision * numeric_recall / (numeric_precision + numeric_recall)
+        if numeric_precision is not None and numeric_recall is not None
+        and numeric_precision + numeric_recall
+        else (0.0 if numeric_recall == 0.0 else None)
+    )
     numeric_metric: dict[str, Any] = {
         "status": "measured" if total_gt else "not_available",
         "samples_measured": len(numeric_entries),
-        "numeric_field_accuracy": total_matched / total_gt if total_gt else None,
+        "numeric_field_recall": numeric_recall,
+        "numeric_field_precision": numeric_precision,
+        "numeric_field_f1": numeric_f1,
+        "numeric_field_accuracy": numeric_recall,
         "counts": pooled if total_gt else {},
         "method": METRIC_METHODS["numeric"],
         "unavailable_reason": None
@@ -432,9 +445,11 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
         else "No numeric tokens were found in the available reference text",
     }
     for category, counts in pooled.items():
-        numeric_metric[f"{category}_accuracy"] = (
+        category_recall = (
             counts["matched_gt"] / counts["gt_tokens"] if counts["gt_tokens"] else None
         )
+        numeric_metric[f"{category}_recall"] = category_recall
+        numeric_metric[f"{category}_accuracy"] = category_recall
         numeric_metric[f"{category}_precision"] = (
             counts["matched_pred"] / counts["pred_tokens"] if counts["pred_tokens"] else None
         )
@@ -480,6 +495,7 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
         "status": "measured" if latex_expected else "not_available",
         "samples_measured": len(formula_entries),
         "formulas_with_latex": latex_expected if latex_expected else None,
+        "formulas_missing": sum(int(entry.get("formulas_missing") or 0) for entry in formula_entries),
         "exact_match_rate": (
             sum(int(entry.get("formulas_exact") or 0) for entry in formula_entries) / latex_expected
             if latex_expected
@@ -501,9 +517,14 @@ def aggregate_mode(mode: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     reading_entries = _measured_entries(rows, "reading_order")
     pairs_expected = sum(int(entry.get("pairs_expected") or 0) for entry in reading_entries)
     adjacent_expected = sum(int(entry.get("adjacent_expected") or 0) for entry in reading_entries)
+    blocks_expected = sum(int(entry.get("blocks_expected") or 0) for entry in reading_entries)
+    blocks_matched = sum(int(entry.get("blocks_matched") or 0) for entry in reading_entries)
     metrics["reading_order"] = {
         "status": "measured" if pairs_expected else "not_available",
         "samples_measured": len(reading_entries),
+        "blocks_expected": blocks_expected,
+        "blocks_matched": blocks_matched,
+        "block_match_coverage": blocks_matched / blocks_expected if blocks_expected else None,
         "standard_reading_order_match_rate": (
             sum(int(entry.get("adjacent_preserved") or 0) for entry in reading_entries)
             / adjacent_expected
