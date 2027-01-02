@@ -3,14 +3,28 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from . import __version__
 from .preflight import FEATURE_VERSION
 from .routing import ROUTING_RULES_VERSION
+from .utils import loads_strict_json, sha256_file
 from .version import SCHEMA_VERSION
 
 DEFAULT_SCHEMA_VERSION = SCHEMA_VERSION
+
+# Publication lifecycle.  A document directory is only a final deliverable
+# once its manifest says ``published``; processing checkpoints and validated
+# staging candidates are never allowed to claim that state.
+ARTIFACT_STATE_PROCESSING = "processing"
+ARTIFACT_STATE_VALIDATED = "validated"
+ARTIFACT_STATE_PUBLISHED = "published"
+ARTIFACT_STATES = (
+    ARTIFACT_STATE_PROCESSING,
+    ARTIFACT_STATE_VALIDATED,
+    ARTIFACT_STATE_PUBLISHED,
+)
 
 # V1.0 asset `kind` values mapped onto the V1.1 asset `type` enum.
 _KIND_TO_ASSET_TYPE = {
@@ -139,3 +153,88 @@ def build_document_json(
         },
         "assets": [normalize_asset(asset) for asset in (assets or [])],
     }
+
+
+def verify_manifest_artifacts(
+    root: Path,
+    manifest: dict[str, Any],
+    *,
+    expected_state: str | None = None,
+) -> list[str]:
+    """Cross-check a manifest against the files and canonical document on disk."""
+
+    problems: list[str] = []
+    if not isinstance(manifest, dict):
+        return ["manifest is not an object"]
+    state = manifest.get("artifact_state")
+    if state not in ARTIFACT_STATES:
+        problems.append("manifest artifact_state is missing or not a known state")
+    if expected_state is not None and state != expected_state:
+        problems.append(
+            f"manifest artifact_state is {state!r}, expected {expected_state!r}"
+        )
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, dict):
+        problems.append("manifest artifacts is not an object")
+        artifacts = {}
+    for name in ("document.json", "document.md"):
+        expected_digest = artifacts.get(name)
+        artifact_path = root / name
+        if not isinstance(expected_digest, str) or not expected_digest:
+            problems.append(f"manifest has no digest for {name}")
+        elif not artifact_path.is_file():
+            problems.append(f"manifest artifact is missing on disk: {name}")
+        elif sha256_file(artifact_path) != expected_digest:
+            problems.append(f"manifest digest does not match the file on disk: {name}")
+    document: Any = None
+    try:
+        document = loads_strict_json(
+            (root / "document.json").read_text(encoding="utf-8"),
+            label="Canonical document",
+        )
+    except (OSError, ValueError):
+        problems.append("document.json is missing or unreadable while verifying the manifest")
+    if isinstance(document, dict):
+        document_section = document.get("document") if isinstance(document.get("document"), dict) else {}
+        if manifest.get("schema_version") != document.get("schema_version"):
+            problems.append("manifest schema_version does not match document.json")
+        if manifest.get("document_id") != document_section.get("document_id"):
+            problems.append("manifest document_id does not match document.json")
+        if manifest.get("source_sha256") != document_section.get("source_sha256"):
+            problems.append("manifest source_sha256 does not match document.json")
+        if manifest.get("document_status") != document_section.get("status"):
+            problems.append("manifest document_status does not match document.json")
+        if manifest.get("page_count") != document_section.get("page_count"):
+            problems.append("manifest page_count does not match document.json")
+        document_assets = document.get("assets") if isinstance(document.get("assets"), list) else []
+        document_asset_map = {
+            str(asset.get("path")): asset.get("sha256")
+            for asset in document_assets
+            if isinstance(asset, dict)
+        }
+        manifest_assets = artifacts.get("assets")
+        if not isinstance(manifest_assets, list):
+            problems.append("manifest artifacts.assets is not a list")
+        else:
+            manifest_asset_map = {
+                str(asset.get("path")): asset.get("sha256")
+                for asset in manifest_assets
+                if isinstance(asset, dict)
+            }
+            if manifest_asset_map != document_asset_map:
+                problems.append("manifest artifacts.assets does not match document.json assets")
+            for relative_path, digest in manifest_asset_map.items():
+                if not relative_path:
+                    problems.append("manifest lists an asset with an empty path")
+                    continue
+                candidate = Path(relative_path)
+                if candidate.is_absolute() or ".." in candidate.parts:
+                    problems.append(f"manifest asset path escapes the document directory: {relative_path}")
+                    continue
+                asset_path = root / candidate
+                if not asset_path.is_file():
+                    problems.append(f"manifest asset is missing on disk: {relative_path}")
+                    continue
+                if digest and sha256_file(asset_path) != digest:
+                    problems.append(f"manifest asset digest does not match the file on disk: {relative_path}")
+    return problems

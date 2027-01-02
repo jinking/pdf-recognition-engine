@@ -305,7 +305,7 @@ def test_structure_without_pruned_result_falls_back_to_markdown() -> None:
     assert all(region.bbox is None for region in result.regions)
 
 
-def test_ocr_input_size_mismatch_keeps_region_frame_but_does_not_map_block_bbox() -> None:
+def test_ocr_input_size_mismatch_maps_block_bbox_through_known_scale_transform() -> None:
     payload = ocrv6_payload()
     payload["result"]["dataInfo"] = {"width": 400, "height": 800, "type": "image"}
     result = PaddleAIStudioJobsV2Adapter().parse(encode(payload), make_context())
@@ -315,7 +315,16 @@ def test_ocr_input_size_mismatch_keeps_region_frame_but_does_not_map_block_bbox(
     assert region.bbox is not None
     assert region.bbox["coordinate_frame"] == "ocr_input_image"
     assert region.bbox["image_width"] == 400
-    assert result.blocks[0]["bbox"] is None
+    assert region.alignment_status == "verified"
+    # 100x200 pt page, OCR input 400x800 px: the known 0.25/0.25 scale maps
+    # [10,20,110,60] px to exact page points.
+    assert result.blocks[0]["bbox"] == [2.5, 5.0, 27.5, 15.0]
+    assert region.provider_bbox["source_transform_id"] == "paddle-ocr-input-to-source-page"
+    transform = result.extra["coordinate_transform"]
+    assert transform["from_frame"] == "ocr_input_image"
+    assert transform["to_frame"] == "source_page"
+    assert transform["ocr_input_size"] == [400, 800]
+    assert transform["scale_pt_per_px"] == [0.25, 0.25]
 
 
 def test_invalid_jsonl_raises_provider_error() -> None:
@@ -336,6 +345,7 @@ def test_normalize_wrapper_returns_adapter_blocks_and_warnings(tmp_path) -> None
         pixel_width=200,
         pixel_height=400,
         source_type="scanned_pdf",
+        render_dpi=144.0,
     )
     blocks, warnings = normalize_paddle_jsonl(encode(ocrv6_payload()), page)
 

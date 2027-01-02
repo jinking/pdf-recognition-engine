@@ -8,6 +8,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from .utils import loads_strict_json
 from .version import SCHEMA_VERSION
 
 SCHEMA_FILES = {
@@ -61,7 +62,9 @@ def validate_document_file(
     schema_version: str | None = None,
 ) -> list[str]:
     try:
-        document = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return [f"Could not read JSON: {type(exc).__name__}"]
+        document = loads_strict_json(
+            Path(path).read_text(encoding="utf-8"), label="Canonical document"
+        )
+    except (OSError, ValueError) as exc:
+        return [f"Could not read strict JSON: {type(exc).__name__}"]
     return validate_document(document, schema_path, schema_version=schema_version)

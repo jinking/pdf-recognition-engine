@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import zipfile
 from collections import Counter
 from html.parser import HTMLParser
@@ -30,11 +31,13 @@ from typing import Any
 from ..providers.base import ProviderError
 from ..regions import coords
 from ..regions.models import AdapterResult, PageContext, TextRegion, provider_bbox_dict
+from ..utils import json_safe_value
 from ..version import MINERU_CLOUD_ADAPTER_VERSION
 from .markdown_blocks import markdown_blocks
 
 _PIXEL = "pixel_top_left"
 _FRAME = "source_page"
+_RENDERED_FRAME = "provider_rendered_page"
 _STAGE = "postprocessed_parser_output"
 _API_VERSION = "api/v4"
 _NORMALIZED_1000 = "normalized_0_1000"
@@ -109,6 +112,29 @@ class _MinerUV4Parser:
         self.page_number_source = "caller_assigned"
         self.content_list_source: str | None = None
         self.geometry_conflict = False
+        self.geometry = coords.assess_page_geometry(context)
+        self.warnings.extend(self.geometry.warnings)
+        self.extra["page_geometry"] = self.geometry.as_dict()
+        self.extra["coordinate_frames"] = {
+            "source_page": {
+                "coordinate_system": "pdf_point",
+                "page_width_pt": context.page_width_pt,
+                "page_height_pt": context.page_height_pt,
+                "origin": "unrotated_cropbox_top_left",
+            },
+            "rendered_page": {
+                "coordinate_system": _PIXEL,
+                "pixel_width": context.pixel_width,
+                "pixel_height": context.pixel_height,
+                "rotation": context.rotation,
+                "frame": _RENDERED_FRAME,
+            },
+            "provider_coordinate_frame": {
+                "coordinate_system": _NORMALIZED_1000,
+                "coordinate_frame": _FRAME,
+                "source_fields": "content_list*.bbox",
+            },
+        }
 
     # ------------------------------------------------------------------ parse
     def parse(self, raw_payload: bytes) -> None:
@@ -241,33 +267,62 @@ class _MinerUV4Parser:
         if not isinstance(pdf_info, list):
             return
         sizes: list[list[float] | None] = []
+        size_problems: list[str] = []
+        invalid_size_pages: set[int] = set()
         block_count = 0
-        for page in pdf_info:
+        for page_index, page in enumerate(pdf_info):
             if not isinstance(page, dict):
                 sizes.append(None)
                 continue
             block_count += len(page.get("preproc_blocks") or [])
-            size = page.get("page_size")
-            if isinstance(size, (list, tuple)) and len(size) >= 2:
-                try:
-                    sizes.append([float(size[0]), float(size[1])])
-                except (TypeError, ValueError):
-                    sizes.append(None)
+            raw_size = page.get("page_size")
+            parsed_size = _parse_page_size(raw_size)
+            if parsed_size is not None:
+                sizes.append(parsed_size)
             else:
                 sizes.append(None)
+                if raw_size is not None:
+                    invalid_size_pages.add(page_index)
+                    size_problems.append(
+                        f"pdf_info[{page_index}].page_size is not a finite positive number pair"
+                    )
         self.extra["layout_present"] = True
         self.extra["layout_page_sizes_pt"] = sizes
+        self.extra["layout_page_size_problems"] = size_problems
         self.extra["layout_preproc_block_count"] = block_count
+        for problem in size_problems:
+            self.warnings.append(
+                f"MinerU layout.json {problem}; provider page geometry is not trusted"
+            )
         selected: list[float] | None = None
         index = self.context.page_number - 1
-        if 0 <= index < len(sizes) and sizes[index]:
-            selected = sizes[index]
-        elif len(sizes) == 1 and sizes[0]:
-            selected = sizes[0]
+        target_index: int | None = None
+        if 0 <= index < len(sizes):
+            target_index = index
+        elif len(sizes) == 1:
+            target_index = 0
+        if target_index is not None:
+            if sizes[target_index] is not None:
+                selected = sizes[target_index]
+            elif target_index in invalid_size_pages:
+                # The provider explicitly supplied an invalid page_size for
+                # this page: never fall back to local defaults and claim the
+                # resulting coordinates are verified.
+                self.geometry_conflict = True
+                self.extra["layout_page_size_status"] = "invalid"
+                self.warnings.append(
+                    "MinerU layout.json page_size for the current page is invalid; "
+                    "provider coordinates are not mapped to the local page"
+                )
         if selected:
             self.page_width_pt, self.page_height_pt = selected
-            width_delta = abs(selected[0] - self.context.page_width_pt)
-            height_delta = abs(selected[1] - self.context.page_height_pt)
+            expected_visible = coords._visible_points_size(
+                self.context.page_width_pt,
+                self.context.page_height_pt,
+                self.context.rotation,
+            )
+            width_delta = abs(selected[0] - expected_visible[0])
+            height_delta = abs(selected[1] - expected_visible[1])
             if width_delta > 1.0 or height_delta > 1.0:
                 self.geometry_conflict = True
                 self.warnings.append(
@@ -383,6 +438,8 @@ class _MinerUV4Parser:
                 coordinate_problem = "coordinate_invalid"
         elif not coords.box_within_bounds(box, 1000.0, 1000.0):
             coordinate_problem = "coordinate_out_of_bounds"
+        elif not self.geometry.trusted:
+            coordinate_problem = "page_geometry_untrusted"
         elif self.geometry_conflict:
             coordinate_problem = "page_geometry_mismatch"
         if coordinate_problem:
@@ -417,7 +474,7 @@ class _MinerUV4Parser:
                     "format": "xyxy",
                     "coordinates": pixel_box,
                     "coordinate_system": _PIXEL,
-                    "coordinate_frame": _FRAME,
+                    "coordinate_frame": _RENDERED_FRAME,
                     "image_width": self.context.pixel_width,
                     "image_height": self.context.pixel_height,
                     "page_width_pt": self.page_width_pt,
@@ -630,16 +687,24 @@ class _MinerUV4Parser:
         else:
             page_items = data
         items = [item for item in page_items if isinstance(item, dict)]
-        scored = [
-            {
-                "type": item.get("type"),
-                "score": float(item["score"]),
-                "bbox": item.get("bbox"),
-            }
-            for item in items
-            if isinstance(item.get("score"), (int, float))
-            and not isinstance(item.get("score"), bool)
-        ]
+        scored = []
+        for item in items:
+            raw_score = item.get("score")
+            if isinstance(raw_score, bool) or not isinstance(raw_score, (int, float)):
+                continue
+            try:
+                score = float(raw_score)
+            except (OverflowError, ValueError):
+                continue
+            if not math.isfinite(score):
+                continue
+            scored.append(
+                {
+                    "type": item.get("type"),
+                    "score": score,
+                    "bbox": json_safe_value(item.get("bbox")),
+                }
+            )
         scores = [entry["score"] for entry in scored]
         types = Counter(str(entry.get("type")) for entry in scored)
         self.internal_scores["model_json_score"] = {
@@ -710,6 +775,31 @@ class _MinerUV4Parser:
 
 
 # --------------------------------------------------------------------- helpers
+def _parse_page_size(raw_size: Any) -> list[float] | None:
+    """Return a finite positive ``[width, height]`` pair or ``None``.
+
+    MinerU layout.json page_size values are provider data and may be missing,
+    non-numeric, NaN, Infinity, zero or negative.  Only two finite positive
+    numbers are accepted; anything else is invalid and must not be replaced
+    by a default page size.
+    """
+
+    if not isinstance(raw_size, (list, tuple)) or len(raw_size) < 2:
+        return None
+    values: list[float] = []
+    for value in raw_size[:2]:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        try:
+            number = float(value)
+        except (OverflowError, ValueError):
+            return None
+        if not math.isfinite(number) or number <= 0:
+            return None
+        values.append(number)
+    return values
+
+
 def _block_type(raw_type: str, item: dict[str, Any]) -> str:
     if raw_type in _HEADING_TYPES:
         return "heading"

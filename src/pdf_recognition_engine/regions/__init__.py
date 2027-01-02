@@ -2,6 +2,8 @@
 
 from .coords import (
     CoordinateError,
+    PageGeometryAssessment,
+    assess_page_geometry,
     bbox_coordinates,
     box_within_bounds,
     ensure_same_frame,
@@ -50,7 +52,9 @@ __all__ = [
     "CoordinateError",
     "OcrProviderAdapter",
     "PageContext",
+    "PageGeometryAssessment",
     "TextRegion",
+    "assess_page_geometry",
     "bbox_coordinates",
     "box_within_bounds",
     "derive_score_status",
