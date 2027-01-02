@@ -135,20 +135,48 @@ def numeric_metrics(reference_text: str, hypothesis_text: str) -> dict[str, Any]
     counts["identifier"] = _token_counts(gt_ids, hyp_ids)
 
     total_gt = sum(item["gt_tokens"] for item in counts.values())
-    total_matched = sum(item["matched_gt"] for item in counts.values())
+    total_pred = sum(item["pred_tokens"] for item in counts.values())
+    total_matched_gt = sum(item["matched_gt"] for item in counts.values())
+    total_matched_pred = sum(item["matched_pred"] for item in counts.values())
+    recall = total_matched_gt / total_gt if total_gt else None
+    precision = total_matched_pred / total_pred if total_pred else None
     result: dict[str, Any] = {
         "counts": counts,
         "gt_tokens": total_gt,
-        "matched_gt": total_matched,
-        "numeric_field_accuracy": total_matched / total_gt if total_gt else None,
+        "pred_tokens": total_pred,
+        "matched_gt": total_matched_gt,
+        "matched_pred": total_matched_pred,
+        "true_positive": total_matched_gt,
+        "false_negative": total_gt - total_matched_gt,
+        "false_positive": total_pred - total_matched_pred,
+        # ``numeric_field_accuracy`` is kept as a recall alias for V1.2
+        # compatibility; the honest name is ``numeric_recall`` below.
+        "numeric_field_accuracy": recall,
+        "numeric_recall": recall,
+        "numeric_precision": precision,
+        "numeric_f1": (
+            2 * precision * recall / (precision + recall)
+            if precision is not None and recall is not None and precision + recall
+            else None
+        ),
         "method": "token match on date/amount/identifier regex extractions from normalized ground-truth text",
     }
     for category, item in counts.items():
-        result[f"{category}_accuracy"] = (
+        category_recall = (
             item["matched_gt"] / item["gt_tokens"] if item["gt_tokens"] else None
         )
-        result[f"{category}_precision"] = (
+        category_precision = (
             item["matched_pred"] / item["pred_tokens"] if item["pred_tokens"] else None
+        )
+        result[f"{category}_accuracy"] = category_recall
+        result[f"{category}_recall"] = category_recall
+        result[f"{category}_precision"] = category_precision
+        result[f"{category}_f1"] = (
+            2 * category_precision * category_recall / (category_precision + category_recall)
+            if category_precision is not None
+            and category_recall is not None
+            and category_precision + category_recall
+            else None
         )
     return result
 

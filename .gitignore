@@ -10,6 +10,7 @@ __pycache__/
 benchmark-results/*
 !/benchmark-results/ocr-test-set-v1-v12/
 /benchmark-results/ocr-test-set-v1-v12/runs/
+!/benchmark-results/ocr-test-set-v1-v121-rescored/
 benchmarks/*.local.json
 dist/
 build/

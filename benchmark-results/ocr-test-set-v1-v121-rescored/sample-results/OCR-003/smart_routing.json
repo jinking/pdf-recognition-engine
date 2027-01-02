@@ -1,0 +1,258 @@
+{
+  "sample_id": "OCR-003",
+  "category": "complex_table",
+  "mode": "smart_routing",
+  "duration_seconds": 21.601094,
+  "error_type": null,
+  "ground_truth_status": "partial",
+  "engine": {
+    "document_id": "doc_6cd8d3e88199f8122dc2",
+    "document_status": "completed",
+    "page_count": 1,
+    "routes": {
+      "mineru_vlm": 1
+    },
+    "pages_completed": 1,
+    "pages_partial": 0,
+    "pages_failed": 0,
+    "provider_calls": 1,
+    "escalation_count": 0,
+    "pages_needing_review": 1,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 1,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "warning",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [],
+        "warnings": [
+          "text: Page contains only structural blocks and no extracted text",
+          "table: 2 table cell(s) are empty"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-003",
+    "ground_truth_status": "partial",
+    "ground_truth_coverage": "region level layout of the whole page: Table, TableCaption, TableBody, Textline, Paragraph, Figure and Formula regions with coordinates",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "not_available",
+        "gt_source": "Marmot Table v1.0 official annotation (marmot_dataset_v1.0/data/English/Positive/Labeled/10.1.1.7.2127_4.xml)",
+        "method": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text",
+        "cer": null,
+        "character_errors": null,
+        "reference_characters": null,
+        "text_completeness": null,
+        "wer": null,
+        "word_errors": null,
+        "reference_words": null,
+        "unavailable_reason": "Ground truth text is unavailable"
+      },
+      "numeric": {
+        "status": "not_available",
+        "gt_source": "Marmot Table v1.0 official annotation (marmot_dataset_v1.0/data/English/Positive/Labeled/10.1.1.7.2127_4.xml)",
+        "method": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+        "numeric_field_accuracy": null,
+        "numeric_recall": null,
+        "numeric_precision": null,
+        "numeric_f1": null,
+        "true_positive": 0,
+        "false_negative": 0,
+        "false_positive": 0,
+        "gt_tokens": 0,
+        "pred_tokens": 0,
+        "counts": {},
+        "unavailable_reason": "No date/amount/identifier tokens in reference text",
+        "date_accuracy": null,
+        "date_precision": null,
+        "date_f1": null,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": null,
+        "identifier_precision": null,
+        "identifier_f1": null
+      },
+      "table": {
+        "gt_source": "Marmot Table v1.0 official annotation (marmot_dataset_v1.0/data/English/Positive/Labeled/10.1.1.7.2127_4.xml)",
+        "method": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+        "tables_expected": 2,
+        "tables_matched": 0,
+        "tables_scored": 0,
+        "tables_without_structure": 2,
+        "status": "not_available",
+        "table_match_rate": null,
+        "row_count_accuracy": null,
+        "column_count_accuracy": null,
+        "cell_recognition_accuracy": null,
+        "cell_position_match_rate": null,
+        "structure_complete_rate": null,
+        "unavailable_reason": "Ground truth table structure (HTML) is unavailable"
+      },
+      "formula": {
+        "gt_source": "Marmot Table v1.0 official annotation (marmot_dataset_v1.0/data/English/Positive/Labeled/10.1.1.7.2127_4.xml)",
+        "method": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+        "formulas_expected": 0,
+        "formulas_without_latex": 0,
+        "formulas_with_latex": 0,
+        "formulas_matched": 0,
+        "formulas_missing": 0,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "status": "not_available",
+        "exact_match_rate": null,
+        "recall": null,
+        "precision": null,
+        "unavailable_reason": "Ground truth has no formula annotations"
+      },
+      "reading_order": {
+        "gt_source": "Marmot Table v1.0 official annotation (marmot_dataset_v1.0/data/English/Positive/Labeled/10.1.1.7.2127_4.xml)",
+        "method": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+        "gt_regions_total": 0,
+        "predicted_regions_total": 2,
+        "matched_regions": 0,
+        "status": "not_available",
+        "region_match_recall": null,
+        "region_match_precision": 0.0,
+        "standard_reading_order_match_rate": null,
+        "adjacent_order_accuracy": null,
+        "pairwise_order_accuracy": null,
+        "blocks_matched": 0,
+        "pairs_expected": 0,
+        "pairs_concordant": 0,
+        "adjacent_expected": 0,
+        "adjacent_preserved": 0,
+        "unavailable_reason": "Insufficient matched blocks to evaluate reading order"
+      },
+      "coordinate": {
+        "status": "measured",
+        "gt_source": "Marmot Table v1.0 official annotation (marmot_dataset_v1.0/data/English/Positive/Labeled/10.1.1.7.2127_4.xml)",
+        "method": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": 0.6450847911392313,
+        "bbox_precision": 1.0,
+        "bbox_recall": 0.0036968576709796672,
+        "bbox_f1": 0.007366482504604051,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 541,
+        "predicted_blocks": 2,
+        "matched_regions": 2,
+        "iou_sum": 1.2901695822784627,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 2,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "method": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+        "document_seconds": 21.601094,
+        "page_seconds": 21.601094,
+        "provider_calls": 1,
+        "escalation_count": 0,
+        "api_cost": null,
+        "cost_known": false,
+        "unknown_cost_attempts": 1,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 1
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 0,
+          "reference_characters": 0,
+          "matched_reference_chars": 0,
+          "word_errors": 0,
+          "reference_words": 0
+        },
+        "numeric": {},
+        "table": {
+          "tables_expected": 2,
+          "tables_without_structure": 2,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 0,
+          "predicted_regions_total": 2,
+          "matched_regions": 0,
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 541,
+          "predicted_blocks": 2,
+          "matched_regions": 2,
+          "iou_sum": 1.2901695822784627,
+          "out_of_bounds": 0,
+          "checked_boxes": 2
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": false,
+      "has_table_reference": true,
+      "has_table_structure_reference": false,
+      "has_formula_reference": false,
+      "has_formula_latex_reference": false,
+      "has_reading_order_reference": false
+    }
+  },
+  "rescored": {
+    "source": "/tmp/pr-v12/benchmark-results/ocr-test-set-v1-v12/sample-results/OCR-003/smart_routing.json",
+    "benchmark_version": "1.2.1",
+    "engine_rerun": false,
+    "note": "metrics recomputed offline from the archived V1.2 document.json"
+  }
+}

@@ -1,0 +1,402 @@
+{
+  "sample_id": "OCR-008",
+  "category": "handwriting_mixed",
+  "mode": "native_only",
+  "duration_seconds": 0.745304,
+  "error_type": null,
+  "ground_truth_status": "source_verified",
+  "engine": {
+    "document_id": "doc_89e914f1fae84a2a21b0",
+    "document_status": "partial",
+    "page_count": 2,
+    "routes": {
+      "native_pdf": 2
+    },
+    "pages_completed": 0,
+    "pages_partial": 2,
+    "pages_failed": 0,
+    "provider_calls": 0,
+    "escalation_count": 0,
+    "pages_needing_review": 2,
+    "api_cost": 0.0,
+    "cost_known": true,
+    "unknown_cost_attempts": 0,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "native_pdf",
+        "status": "partial",
+        "quality_overall_status": "fail",
+        "recommended_action": "partial",
+        "needs_review": true,
+        "hard_failures": [
+          "text: No text or structural content was produced for a page expected to contain content",
+          "structure: Page has no content blocks"
+        ],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 0
+      },
+      {
+        "page_number": 2,
+        "route": "native_pdf",
+        "status": "partial",
+        "quality_overall_status": "fail",
+        "recommended_action": "partial",
+        "needs_review": true,
+        "hard_failures": [
+          "text: No text or structural content was produced for a page expected to contain content",
+          "structure: Page has no content blocks"
+        ],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 0
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-008",
+    "ground_truth_status": "source_verified",
+    "ground_truth_coverage": "2 pages, block-level text and bbox annotations",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1,
+      2
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 1.0,
+        "character_errors": 1040,
+        "reference_characters": 1040,
+        "text_completeness": 0.0,
+        "wer": 1.0,
+        "word_errors": 112,
+        "reference_words": 112,
+        "matched_reference_chars": 0,
+        "unavailable_reason": null,
+        "gt_source": "OmniDocBench demo annotation (handwritten note pages)",
+        "method": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text"
+      },
+      "numeric": {
+        "status": "not_available",
+        "gt_source": "OmniDocBench demo annotation (handwritten note pages)",
+        "method": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+        "numeric_field_accuracy": null,
+        "numeric_recall": null,
+        "numeric_precision": null,
+        "numeric_f1": null,
+        "true_positive": 0,
+        "false_negative": 0,
+        "false_positive": 0,
+        "gt_tokens": 0,
+        "pred_tokens": 0,
+        "counts": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "unavailable_reason": "No date/amount/identifier tokens in reference text",
+        "date_accuracy": null,
+        "date_precision": null,
+        "date_f1": null,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": null,
+        "identifier_precision": null,
+        "identifier_f1": null
+      },
+      "table": {
+        "gt_source": "OmniDocBench demo annotation (handwritten note pages)",
+        "method": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+        "tables_expected": 2,
+        "tables_matched": 0,
+        "tables_scored": 2,
+        "tables_without_structure": 0,
+        "status": "measured",
+        "table_match_rate": 0.0,
+        "row_count_accuracy": 0.0,
+        "column_count_accuracy": 0.0,
+        "cell_recognition_accuracy": 0.0,
+        "cell_position_match_rate": 0.0,
+        "structure_complete_rate": 0.0,
+        "row_count_correct": 0,
+        "column_count_correct": 0,
+        "cells_expected": 42,
+        "cells_recognized": 0,
+        "positions_correct": 0,
+        "structure_complete_count": 0,
+        "unavailable_reason": null
+      },
+      "formula": {
+        "gt_source": "OmniDocBench demo annotation (handwritten note pages)",
+        "method": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+        "formulas_expected": 0,
+        "formulas_without_latex": 0,
+        "formulas_with_latex": 0,
+        "formulas_matched": 0,
+        "formulas_missing": 0,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "status": "not_available",
+        "exact_match_rate": null,
+        "recall": null,
+        "precision": null,
+        "unavailable_reason": "Ground truth has no formula annotations"
+      },
+      "reading_order": {
+        "gt_source": "OmniDocBench demo annotation (handwritten note pages)",
+        "method": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+        "gt_regions_total": 21,
+        "predicted_regions_total": 0,
+        "matched_regions": 0,
+        "status": "not_available",
+        "region_match_recall": 0.0,
+        "region_match_precision": null,
+        "standard_reading_order_match_rate": null,
+        "adjacent_order_accuracy": null,
+        "pairwise_order_accuracy": null,
+        "blocks_matched": 0,
+        "pairs_expected": 0,
+        "pairs_concordant": 0,
+        "adjacent_expected": 0,
+        "adjacent_preserved": 0,
+        "unavailable_reason": "No predicted region matched a ground-truth reading-order region"
+      },
+      "coordinate": {
+        "status": "measured",
+        "gt_source": "OmniDocBench demo annotation (handwritten note pages)",
+        "method": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": null,
+        "bbox_precision": 0.0,
+        "bbox_recall": 0.0,
+        "bbox_f1": 0.0,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 27,
+        "predicted_blocks": 0,
+        "matched_regions": 0,
+        "iou_sum": 0.0,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 0,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "method": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+        "document_seconds": 0.745304,
+        "page_seconds": 0.372652,
+        "provider_calls": 0,
+        "escalation_count": 0,
+        "api_cost": 0.0,
+        "cost_known": true,
+        "unknown_cost_attempts": 0,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 2
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 388,
+          "reference_characters": 388,
+          "matched_reference_chars": 0,
+          "word_errors": 28,
+          "reference_words": 28
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 1,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 1,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 18,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 7,
+          "predicted_regions_total": 0,
+          "matched_regions": 0,
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 10,
+          "predicted_blocks": 0,
+          "matched_regions": 0,
+          "iou_sum": 0,
+          "out_of_bounds": 0,
+          "checked_boxes": 0
+        },
+        "performance": {
+          "provider_calls": 0,
+          "escalation_count": 0,
+          "api_cost": 0.0,
+          "cost_known": true,
+          "unknown_cost_attempts": 0,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 2,
+        "text": {
+          "character_errors": 652,
+          "reference_characters": 652,
+          "matched_reference_chars": 0,
+          "word_errors": 84,
+          "reference_words": 84
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 1,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 1,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 24,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 14,
+          "predicted_regions_total": 0,
+          "matched_regions": 0,
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 17,
+          "predicted_blocks": 0,
+          "matched_regions": 0,
+          "iou_sum": 0,
+          "out_of_bounds": 0,
+          "checked_boxes": 0
+        },
+        "performance": {
+          "provider_calls": 0,
+          "escalation_count": 0,
+          "api_cost": 0.0,
+          "cost_known": true,
+          "unknown_cost_attempts": 0,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": true,
+      "has_table_structure_reference": true,
+      "has_formula_reference": false,
+      "has_formula_latex_reference": false,
+      "has_reading_order_reference": true
+    }
+  },
+  "rescored": {
+    "source": "/tmp/pr-v12/benchmark-results/ocr-test-set-v1-v12/sample-results/OCR-008/native_only.json",
+    "benchmark_version": "1.2.1",
+    "engine_rerun": false,
+    "note": "metrics recomputed offline from the archived V1.2 document.json"
+  }
+}

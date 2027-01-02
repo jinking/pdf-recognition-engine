@@ -14,7 +14,7 @@ from ..models import normalize_page_relations
 from ..native_pdf import extract_native_page
 from ..output import timestamp
 from ..providers.base import DocumentProvider, PageInput, ProviderError, ProviderResult
-from ..quality import evaluate_page_quality
+from ..quality import escalation_requirements, evaluate_page_quality
 from ..routing import (
     FAILURE_INVALID_RESULT,
     FAILURE_QUALITY,
@@ -25,11 +25,13 @@ from ..routing import (
     count_failure,
     escalation_task_type,
     new_routing_trace,
-    next_escalation_candidate,
+    provider_capabilities,
     record_escalation,
     result_failure_type,
+    select_capable_candidate,
 )
 from ..utils import stable_hash
+from .result_arbitrator import arbitrate_page, deficient_dimensions
 
 logger = logging.getLogger("pdf_recognition_engine")
 
@@ -56,9 +58,27 @@ def process_page(
     collected_assets: list[dict[str, Any]] = []
     native_fallback: tuple[list[dict[str, Any]], list[str]] | None = None
     native_attempt: dict[str, Any] | None = None
-    best_success: tuple[dict[str, Any], Any] | None = None
     provider_route: str | None = None
     task_type = decision.task_type
+    primary_record: tuple[dict[str, Any], Any, str] | None = None
+
+    def evaluate(record: dict[str, Any]) -> Any:
+        attempted = set(trace.get("attempted_routes", []))
+        planned = [
+            name
+            for name in plan.fallbacks
+            if name in providers and name not in attempted
+        ]
+        budget = max(0, plan.max_attempts - len(trace.get("attempted_routes", [])))
+        return evaluate_page_quality(
+            record,
+            features,
+            assets=base_asset_list + collected_assets,
+            fallback_available=bool(planned),
+            budget_remaining=budget,
+            planned_fallbacks=planned,
+            provider_capabilities={name: provider_capabilities(name) for name in planned},
+        )
 
     if decision.route == "native_pdf":
         blocks, native_warnings = extract_native_page(source_path, page_index, password)
@@ -79,34 +99,51 @@ def process_page(
             collected_assets,
             page_render_asset_id,
         )
-        candidate = next_escalation_candidate(plan, trace["attempted_routes"], providers)
-        report = _evaluate_record(
-            record,
-            features,
-            base_asset_list + collected_assets,
-            plan,
-            trace,
-            fallback_available=candidate is not None,
-        )
-        if report.recommended_action == "escalate" and candidate:
-            failure_type = (
-                FAILURE_QUALITY
-                if report.overall_status in {"fail", "warning"}
-                else FAILURE_INVALID_RESULT
+        record["task_type"] = "native_text_and_structure"
+        report = evaluate(record)
+        record["quality_report"] = report.to_dict()
+        if report.recommended_action == "escalate":
+            candidate, checks, check_reason = select_capable_candidate(
+                plan,
+                trace["attempted_routes"],
+                providers,
+                report.required_capabilities,
             )
-            count_failure(trace, failure_type)
-            record_escalation(
-                trace,
-                source="native_pdf",
-                target=candidate,
-                failure_type=failure_type,
-                reasons=report.decision_reasons,
-                hard_failures=report.hard_failures,
-                warnings=report.warnings,
-            )
-            provider_route = candidate
-            task_type = escalation_task_type(candidate)
+            if candidate:
+                _record_quality_escalation(
+                    trace,
+                    source="native_pdf",
+                    target=candidate,
+                    report=report,
+                    checks=checks,
+                    decision="escalate",
+                    decision_reason="capability_match",
+                )
+                count_failure(trace, _quality_failure_class(report))
+                primary_record = (record, report, "native_pdf")
+                provider_route = candidate
+                task_type = escalation_task_type(candidate)
+            else:
+                _record_capability_gap(
+                    trace,
+                    source="native_pdf",
+                    report=report,
+                    checks=checks,
+                    decision_reason=_capability_gap_reason(check_reason, checks),
+                )
+                return _attach_quality(record, report, trace)
         else:
+            if report.required_capabilities and report.recommended_action in {"review", "partial"}:
+                _, checks, gap_reason = _inspect_capability_gap(
+                    plan, trace, providers, report.required_capabilities
+                )
+                _record_capability_gap(
+                    trace,
+                    source="native_pdf",
+                    report=report,
+                    checks=checks,
+                    decision_reason=_capability_gap_reason(gap_reason, checks),
+                )
             return _attach_quality(record, report, trace)
     else:
         if allow_native_merge and features.get("native_text_passes"):
@@ -141,7 +178,7 @@ def process_page(
             if failure_type is None:
                 blocks = result.blocks
                 route = provider_route
-                if native_fallback and native_fallback[0]:
+                if native_fallback and native_fallback[0] and primary_record is None:
                     blocks = _merge_native_and_provider_blocks(native_fallback[0], result.blocks)
                     route = "mixed"
                     if native_attempt is not None and native_attempt not in attempts:
@@ -160,38 +197,80 @@ def process_page(
                     collected_assets,
                     page_render_asset_id,
                 )
-                candidate = next_escalation_candidate(plan, trace["attempted_routes"], providers)
-                report = _evaluate_record(
-                    record,
-                    features,
-                    base_asset_list + collected_assets,
-                    plan,
-                    trace,
-                    fallback_available=candidate is not None,
-                )
+                record["task_type"] = task_type
+                report = evaluate(record)
+                record["quality_report"] = report.to_dict()
                 success_attempt = attempts[-1]
                 success_attempt["quality_action"] = report.recommended_action
                 success_attempt["quality_overall_status"] = report.overall_status
                 if report.overall_status in {"fail", "warning"}:
                     success_attempt["failure_type"] = FAILURE_QUALITY
                     count_failure(trace, FAILURE_QUALITY)
-                best_success = (record, report)
-                if report.recommended_action == "escalate" and candidate:
-                    record_escalation(
-                        trace,
-                        source=provider_route,
-                        target=candidate,
-                        failure_type=FAILURE_QUALITY,
-                        reasons=report.decision_reasons,
-                        hard_failures=report.hard_failures,
-                        warnings=report.warnings,
-                    )
-                    task_type = escalation_task_type(candidate)
-                    provider_route = candidate
-                    continue
-                return _attach_quality(record, report, trace)
+                if primary_record is None:
+                    if report.recommended_action == "escalate":
+                        candidate, checks, check_reason = select_capable_candidate(
+                            plan,
+                            trace["attempted_routes"],
+                            providers,
+                            report.required_capabilities,
+                        )
+                        if candidate:
+                            _record_quality_escalation(
+                                trace,
+                                source=provider_route,
+                                target=candidate,
+                                report=report,
+                                checks=checks,
+                                decision="escalate",
+                                decision_reason="capability_match",
+                            )
+                            primary_record = (record, report, provider_route)
+                            task_type = escalation_task_type(candidate)
+                            provider_route = candidate
+                            continue
+                        _record_capability_gap(
+                            trace,
+                            source=provider_route,
+                            report=report,
+                            checks=checks,
+                            decision_reason=_capability_gap_reason(check_reason, checks),
+                        )
+                        return _attach_quality(record, report, trace)
+                    if (
+                        report.required_capabilities
+                        and report.recommended_action in {"review", "partial"}
+                    ):
+                        _, checks, gap_reason = _inspect_capability_gap(
+                            plan, trace, providers, report.required_capabilities
+                        )
+                        _record_capability_gap(
+                            trace,
+                            source=provider_route,
+                            report=report,
+                            checks=checks,
+                            decision_reason=_capability_gap_reason(gap_reason, checks),
+                        )
+                    return _attach_quality(record, report, trace)
+                # A usable primary result already exists: arbitrate the
+                # fallback result per dimension instead of replacing the page.
+                return _arbitrate_and_finish(
+                    asset=asset,
+                    primary=primary_record,
+                    candidate=(record, report, provider_route),
+                    warnings=warnings,
+                    attempts=attempts,
+                    collected_assets=collected_assets,
+                    page_render_asset_id=page_render_asset_id,
+                    trace=trace,
+                    evaluate=evaluate,
+                )
             warnings.append("Provider returned no usable blocks")
-        candidate = next_escalation_candidate(plan, trace["attempted_routes"], providers)
+        candidate, checks, check_reason = select_capable_candidate(
+            plan,
+            trace["attempted_routes"],
+            providers,
+            ("text_recognition",),
+        )
         if candidate:
             tail = attempts[attempt_start:]
             if any(item.get("failure_type") == FAILURE_INVALID_RESULT for item in tail):
@@ -205,22 +284,57 @@ def process_page(
                 source=provider_route,
                 target=candidate,
                 failure_type=failure_type,
+                required_capability="text_recognition",
+                target_capability=True,
+                decision="escalate",
+                decision_reason="page_content_not_usable_require_text_recognition",
+                content_failure_type=None,
             )
             task_type = escalation_task_type(candidate)
             provider_route = candidate
             continue
+        if check_reason == "no_capable_fallback":
+            record_escalation(
+                trace,
+                source=provider_route,
+                target=None,
+                failure_type=FAILURE_TRANSPORT,
+                required_capability="text_recognition",
+                target_capability=False,
+                decision="review",
+                decision_reason=_capability_gap_reason(check_reason, checks),
+            )
         break
 
-    if best_success is not None:
-        record, _ = best_success
-        report = _evaluate_record(
+    if primary_record is not None:
+        # The primary result stayed usable while the attempted fallback failed
+        # or returned no usable blocks: keep the primary result and mark the
+        # targeted dimensions unresolved for human review.
+        record, _primary_report, _primary_route = primary_record
+        targets = deficient_dimensions(record)
+        outcome = arbitrate_page(
             record,
-            features,
-            base_asset_list + collected_assets,
-            plan,
-            trace,
-            fallback_available=False,
+            None,
+            target_dimensions=targets,
+            target_capability={dimension: False for dimension in targets},
+            page_width=asset.page_width,
+            page_height=asset.page_height,
+            no_candidate_reason="fallback_provider_failed_or_no_usable_result",
         )
+        record["candidate_results"] = outcome["candidate_results"]
+        record["arbitration_decisions"] = outcome["arbitration_decisions"]
+        record["preserved_dimensions"] = outcome["preserved_dimensions"]
+        record["replaced_dimensions"] = outcome["replaced_dimensions"]
+        record["unresolved_dimensions"] = outcome["unresolved_dimensions"]
+        record["selected_result"] = outcome["selected_result"]
+        trace["arbitration_outcome"] = {
+            "primary": _primary_route,
+            "fallback": None,
+            "replaced_dimensions": [],
+            "preserved_dimensions": list(outcome["preserved_dimensions"]),
+            "unresolved_dimensions": list(outcome["unresolved_dimensions"]),
+        }
+        report = evaluate(record)
         return _attach_quality(record, report, trace)
 
     if native_fallback and native_fallback[0]:
@@ -242,14 +356,7 @@ def process_page(
             collected_assets,
             page_render_asset_id,
         )
-        report = _evaluate_record(
-            record,
-            features,
-            base_asset_list + collected_assets,
-            plan,
-            trace,
-            fallback_available=False,
-        )
+        report = evaluate(record)
         return _attach_quality(record, report, trace)
 
     if "native_pdf" in trace["attempted_routes"]:
@@ -276,15 +383,182 @@ def process_page(
             collected_assets,
             page_render_asset_id,
         )
-    report = _evaluate_record(
-        record,
-        features,
-        base_asset_list + collected_assets,
-        plan,
-        trace,
-        fallback_available=False,
-    )
+    report = evaluate(record)
     return _attach_quality(record, report, trace)
+
+
+def _quality_failure_class(report: Any) -> str:
+    return FAILURE_QUALITY if report.overall_status in {"fail", "warning"} else FAILURE_INVALID_RESULT
+
+
+def _requirement_summary(report: Any) -> tuple[str | None, str | None]:
+    requirements = escalation_requirements(report.dimensions)
+    if not requirements:
+        return None, None
+    content_failure_type = requirements[0]["failure_type"]
+    required = ",".join(sorted(set(report.required_capabilities)))
+    return content_failure_type, required
+
+
+def _record_quality_escalation(
+    trace: dict[str, Any],
+    *,
+    source: str,
+    target: str,
+    report: Any,
+    checks: list[dict[str, Any]],
+    decision: str,
+    decision_reason: str,
+) -> None:
+    content_failure_type, required = _requirement_summary(report)
+    record_escalation(
+        trace,
+        source=source,
+        target=target,
+        failure_type=FAILURE_QUALITY,
+        reasons=report.decision_reasons,
+        hard_failures=report.hard_failures,
+        warnings=report.warnings,
+        required_capability=required,
+        target_capability=True,
+        decision=decision,
+        decision_reason=decision_reason,
+        content_failure_type=content_failure_type,
+        dimension=_first_defective_dimension(report),
+    )
+
+
+def _first_defective_dimension(report: Any) -> str | None:
+    requirements = escalation_requirements(report.dimensions)
+    return requirements[0]["dimension"] if requirements else None
+
+
+def _inspect_capability_gap(
+    plan: RoutePlan,
+    trace: dict[str, Any],
+    providers: Mapping[str, DocumentProvider],
+    required: tuple[str, ...],
+) -> tuple[None, list[dict[str, Any]], str]:
+    return select_capable_candidate(plan, trace["attempted_routes"], providers, required)
+
+
+def _capability_gap_reason(check_reason: str, checks: list[dict[str, Any]]) -> str:
+    parts: list[str] = []
+    for check in checks:
+        if check.get("eligible"):
+            continue
+        missing = ",".join(check.get("missing_capabilities") or []) or "unconfigured"
+        parts.append(f"{check['route']}:{check['check_reason']}({missing})")
+    suffix = ";".join(parts)
+    return f"{check_reason}:{suffix}" if suffix else check_reason
+
+
+def _record_capability_gap(
+    trace: dict[str, Any],
+    *,
+    source: str,
+    report: Any,
+    checks: list[dict[str, Any]],
+    decision_reason: str,
+) -> None:
+    content_failure_type, required = _requirement_summary(report)
+    record_escalation(
+        trace,
+        source=source,
+        target=None,
+        failure_type=FAILURE_QUALITY,
+        reasons=report.decision_reasons,
+        hard_failures=report.hard_failures,
+        warnings=report.warnings,
+        required_capability=required,
+        target_capability=False,
+        decision="review",
+        decision_reason=decision_reason,
+        content_failure_type=content_failure_type,
+        dimension=_first_defective_dimension(report),
+    )
+
+
+def _arbitrate_and_finish(
+    *,
+    asset: PageAsset,
+    primary: tuple[dict[str, Any], Any, str],
+    candidate: tuple[dict[str, Any], Any, str],
+    warnings: list[str],
+    attempts: list[dict[str, Any]],
+    collected_assets: list[dict[str, Any]],
+    page_render_asset_id: str | None,
+    trace: dict[str, Any],
+    evaluate: Any,
+) -> dict[str, Any]:
+    primary_record, primary_report, primary_route = primary
+    candidate_record, candidate_report, candidate_route = candidate
+    targets = deficient_dimensions(primary_record)
+    capability_map = {
+        dimension: _reported_required_capability(primary_report, dimension) in set(
+            provider_capabilities(candidate_route)
+        )
+        for dimension in targets
+    }
+    outcome = arbitrate_page(
+        primary_record,
+        candidate_record,
+        target_dimensions=targets,
+        target_capability=capability_map,
+        page_width=asset.page_width,
+        page_height=asset.page_height,
+    )
+    merged_route = primary_route
+    if primary_route == "native_pdf" and outcome["replaced_dimensions"]:
+        merged_route = "mixed"
+    merged_warnings = list(dict.fromkeys([*warnings, *candidate_record.get("warnings", [])]))
+    if outcome["replaced_dimensions"]:
+        merged_warnings.append(
+            "Result arbitration replaced dimension(s) "
+            + ",".join(outcome["replaced_dimensions"])
+            + f" from {candidate_route}; primary result retained otherwise"
+        )
+    merged = _build_draft_record(
+        asset,
+        merged_route,
+        primary_record.get("status", "completed"),
+        outcome["blocks"],
+        outcome["regions"],
+        merged_warnings,
+        attempts,
+        collected_assets,
+        page_render_asset_id,
+    )
+    merged["task_type"] = primary_record.get("task_type")
+    merged["candidate_results"] = outcome["candidate_results"]
+    merged["arbitration_decisions"] = outcome["arbitration_decisions"]
+    merged["preserved_dimensions"] = outcome["preserved_dimensions"]
+    merged["replaced_dimensions"] = outcome["replaced_dimensions"]
+    merged["unresolved_dimensions"] = outcome["unresolved_dimensions"]
+    selected = dict(outcome["selected_result"])
+    selected["route"] = merged_route
+    selected["provider"] = primary_route
+    selected["fallback_provider"] = (
+        candidate_route if outcome["replaced_dimensions"] else None
+    )
+    selected["candidate_quality_status"] = candidate_report.overall_status
+    merged["selected_result"] = selected
+    trace["arbitration_outcome"] = {
+        "primary": primary_route,
+        "fallback": candidate_route,
+        "replaced_dimensions": list(outcome["replaced_dimensions"]),
+        "preserved_dimensions": list(outcome["preserved_dimensions"]),
+        "unresolved_dimensions": list(outcome["unresolved_dimensions"]),
+    }
+    report = evaluate(merged)
+    return _attach_quality(merged, report, trace)
+
+
+def _reported_required_capability(report: Any, dimension: str) -> str:
+    for requirement in escalation_requirements(report.dimensions):
+        if requirement["dimension"] == dimension:
+            return requirement["required_capability"]
+    return ""
 
 
 def _build_draft_record(
@@ -341,6 +615,23 @@ def _evaluate_record(
 def _attach_quality(record: dict[str, Any], report: Any, trace: dict[str, Any]) -> dict[str, Any]:
     report_dict = report.to_dict()
     record["quality_report"] = report_dict
+    record.setdefault("candidate_results", [])
+    record.setdefault("arbitration_decisions", [])
+    record.setdefault("preserved_dimensions", [])
+    record.setdefault("replaced_dimensions", [])
+    record.setdefault("unresolved_dimensions", [])
+    record.setdefault(
+        "selected_result",
+        {
+            "provider": record.get("route"),
+            "route": record.get("route"),
+            "task_type": record.get("task_type"),
+            "fallback_provider": None,
+            "preserved_dimensions": [],
+            "replaced_dimensions": [],
+            "unresolved_dimensions": [],
+        },
+    )
     trace["final_action"] = report.recommended_action
     trace["final_overall_status"] = report.overall_status
     trace["final_hard_failures"] = list(report.hard_failures)

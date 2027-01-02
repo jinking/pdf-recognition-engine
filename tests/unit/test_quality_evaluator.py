@@ -91,7 +91,7 @@ def test_clean_page_passes_all_applicable_dimensions() -> None:
 
     payload = report.to_dict()
     assert payload["page_number"] == 1
-    assert payload["quality_policy_version"] == "1.0.0"
+    assert payload["quality_policy_version"] == QUALITY_POLICY_VERSION
     assert set(payload["dimensions"]) == set(DIMENSIONS)
     for dimension in payload["dimensions"].values():
         assert dimension["content_indicators"]["status"] == "not_measured"

@@ -1,5 +1,14 @@
 """Deterministic routing policies, route plans and bounded execution helpers."""
 
+from .capabilities import (
+    CAPABILITIES,
+    CAPABILITY_DECLARATIONS,
+    capability_declaration,
+    capability_matrix,
+    missing_capabilities,
+    provider_capabilities,
+    route_supports_capabilities,
+)
 from .executor import (
     FAILURE_INVALID_RESULT,
     FAILURE_QUALITY,
@@ -12,6 +21,7 @@ from .executor import (
     next_escalation_candidate,
     record_escalation,
     result_failure_type,
+    select_capable_candidate,
 )
 from .planner import RoutePlan, build_forced_route_plan, build_route_plan, plan_route
 from .policies import (
@@ -23,10 +33,13 @@ from .policies import (
     RouteDecision,
     escalation_candidates,
     escalation_route,
+    route_candidates,
     route_page,
 )
 
 __all__ = [
+    "CAPABILITIES",
+    "CAPABILITY_DECLARATIONS",
     "ESCALATION_CAPABILITIES",
     "FAILURE_INVALID_RESULT",
     "FAILURE_QUALITY",
@@ -40,15 +53,22 @@ __all__ = [
     "RoutePlan",
     "build_forced_route_plan",
     "build_route_plan",
+    "capability_declaration",
+    "capability_matrix",
     "classify_provider_exception",
     "count_failure",
     "escalation_candidates",
     "escalation_route",
     "escalation_task_type",
+    "missing_capabilities",
     "new_routing_trace",
     "next_escalation_candidate",
     "plan_route",
+    "provider_capabilities",
     "record_escalation",
     "result_failure_type",
+    "route_candidates",
     "route_page",
+    "route_supports_capabilities",
+    "select_capable_candidate",
 ]

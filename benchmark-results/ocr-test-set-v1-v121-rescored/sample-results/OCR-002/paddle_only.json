@@ -1,0 +1,1395 @@
+{
+  "sample_id": "OCR-002",
+  "category": "native_text",
+  "mode": "paddle_only",
+  "duration_seconds": 221.655065,
+  "error_type": null,
+  "ground_truth_status": "source_verified",
+  "engine": {
+    "document_id": "doc_1e0651b6810ecba34a3d",
+    "document_status": "partial",
+    "page_count": 12,
+    "routes": {
+      "paddle_text_ocr": 12
+    },
+    "pages_completed": 11,
+    "pages_partial": 0,
+    "pages_failed": 1,
+    "provider_calls": 12,
+    "escalation_count": 0,
+    "pages_needing_review": 12,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 12,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 1 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 2,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "warning",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 3,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "formula: Preflight detected 4 formula candidate(s) but no formula block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 4,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 6 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 5,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 5 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 6,
+        "route": "paddle_text_ocr",
+        "status": "failed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "text: No text or structural content was produced for a page expected to contain content",
+          "structure: Page has no content blocks",
+          "table: Preflight detected 4 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 1,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 7,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 2 table candidate(s) but no table block was recovered",
+          "formula: Preflight detected 4 formula candidate(s) but no formula block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 8,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 4 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 9,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "warning",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 10,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "formula: Preflight detected 3 formula candidate(s) but no formula block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 11,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 4 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 12,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "table: Preflight detected 2 table candidate(s) but no table block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 1
+        },
+        "provider_calls": 1
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-002",
+    "ground_truth_status": "source_verified",
+    "ground_truth_coverage": "12 pages, text block level text + bbox in PDF points",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 0.712314922431654,
+        "character_errors": 42288,
+        "reference_characters": 59367,
+        "text_completeness": 0.5214176225849377,
+        "wer": 0.8435492095869455,
+        "word_errors": 8271,
+        "reference_words": 9805,
+        "matched_reference_chars": 30955,
+        "unavailable_reason": null,
+        "gt_source": "the PDF's own embedded text layer (authoritative reference for native text extraction; no OCR involved)",
+        "method": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text"
+      },
+      "numeric": {
+        "status": "measured",
+        "gt_source": "the PDF's own embedded text layer (authoritative reference for native text extraction; no OCR involved)",
+        "method": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+        "numeric_field_accuracy": 0.8068181818181818,
+        "numeric_recall": 0.8068181818181818,
+        "numeric_precision": 0.9498327759197325,
+        "numeric_f1": 0.8725038402457757,
+        "true_positive": 284,
+        "false_negative": 68,
+        "false_positive": 15,
+        "gt_tokens": 352,
+        "pred_tokens": 299,
+        "counts": {
+          "date": {
+            "gt_tokens": 2,
+            "pred_tokens": 1,
+            "matched_gt": 1,
+            "matched_pred": 1
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 350,
+            "pred_tokens": 298,
+            "matched_gt": 283,
+            "matched_pred": 283
+          }
+        },
+        "unavailable_reason": null,
+        "date_accuracy": 0.5,
+        "date_precision": 1.0,
+        "date_f1": 0.6666666666666666,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": 0.8085714285714286,
+        "identifier_precision": 0.9496644295302014,
+        "identifier_f1": 0.8734567901234568
+      },
+      "table": {
+        "gt_source": "the PDF's own embedded text layer (authoritative reference for native text extraction; no OCR involved)",
+        "method": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+        "tables_expected": 0,
+        "tables_matched": 0,
+        "tables_scored": 0,
+        "tables_without_structure": 0,
+        "status": "not_available",
+        "table_match_rate": null,
+        "row_count_accuracy": null,
+        "column_count_accuracy": null,
+        "cell_recognition_accuracy": null,
+        "cell_position_match_rate": null,
+        "structure_complete_rate": null,
+        "unavailable_reason": "Ground truth has no table annotations"
+      },
+      "formula": {
+        "gt_source": "the PDF's own embedded text layer (authoritative reference for native text extraction; no OCR involved)",
+        "method": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+        "formulas_expected": 0,
+        "formulas_without_latex": 0,
+        "formulas_with_latex": 0,
+        "formulas_matched": 0,
+        "formulas_missing": 0,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "status": "not_available",
+        "exact_match_rate": null,
+        "recall": null,
+        "precision": null,
+        "unavailable_reason": "Ground truth has no formula annotations"
+      },
+      "reading_order": {
+        "gt_source": "the PDF's own embedded text layer (authoritative reference for native text extraction; no OCR involved)",
+        "method": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+        "gt_regions_total": 535,
+        "predicted_regions_total": 1480,
+        "matched_regions": 146,
+        "status": "measured",
+        "region_match_recall": 0.27289719626168224,
+        "region_match_precision": 0.09864864864864865,
+        "standard_reading_order_match_rate": 0.8,
+        "adjacent_order_accuracy": 0.8,
+        "pairwise_order_accuracy": 0.6906636670416197,
+        "blocks_matched": 146,
+        "pairs_expected": 2667,
+        "pairs_concordant": 1842,
+        "adjacent_expected": 135,
+        "adjacent_preserved": 108,
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "gt_source": "the PDF's own embedded text layer (authoritative reference for native text extraction; no OCR involved)",
+        "method": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": 0.6362230855393449,
+        "bbox_precision": 0.09864864864864865,
+        "bbox_recall": 0.27289719626168224,
+        "bbox_f1": 0.14491315136476426,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 535,
+        "predicted_blocks": 1480,
+        "matched_regions": 146,
+        "iou_sum": 92.88857048874436,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 1480,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "method": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+        "document_seconds": 221.655065,
+        "page_seconds": 18.47125541666667,
+        "provider_calls": 12,
+        "escalation_count": 0,
+        "api_cost": null,
+        "cost_known": false,
+        "unknown_cost_attempts": 12,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 12
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 2886,
+          "reference_characters": 4276,
+          "matched_reference_chars": 2441,
+          "word_errors": 521,
+          "reference_words": 664
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 16,
+            "pred_tokens": 15,
+            "matched_gt": 14,
+            "matched_pred": 14
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 29,
+          "predicted_regions_total": 88,
+          "matched_regions": 11,
+          "pairs_expected": 55,
+          "pairs_concordant": 31,
+          "adjacent_expected": 10,
+          "adjacent_preserved": 5,
+          "blocks_matched": 11
+        },
+        "coordinate": {
+          "expected_regions": 29,
+          "predicted_blocks": 88,
+          "matched_regions": 11,
+          "iou_sum": 8.028008481001411,
+          "out_of_bounds": 0,
+          "checked_boxes": 88
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 2,
+        "text": {
+          "character_errors": 4199,
+          "reference_characters": 5451,
+          "matched_reference_chars": 2888,
+          "word_errors": 804,
+          "reference_words": 845
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 4,
+            "pred_tokens": 4,
+            "matched_gt": 4,
+            "matched_pred": 4
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 21,
+          "predicted_regions_total": 106,
+          "matched_regions": 7,
+          "pairs_expected": 21,
+          "pairs_concordant": 17,
+          "adjacent_expected": 6,
+          "adjacent_preserved": 4,
+          "blocks_matched": 7
+        },
+        "coordinate": {
+          "expected_regions": 21,
+          "predicted_blocks": 106,
+          "matched_regions": 7,
+          "iou_sum": 4.952454018920669,
+          "out_of_bounds": 0,
+          "checked_boxes": 106
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 3,
+        "text": {
+          "character_errors": 3896,
+          "reference_characters": 5397,
+          "matched_reference_chars": 2838,
+          "word_errors": 785,
+          "reference_words": 887
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 6,
+            "pred_tokens": 5,
+            "matched_gt": 5,
+            "matched_pred": 5
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 23,
+          "predicted_regions_total": 101,
+          "matched_regions": 6,
+          "pairs_expected": 15,
+          "pairs_concordant": 13,
+          "adjacent_expected": 5,
+          "adjacent_preserved": 4,
+          "blocks_matched": 6
+        },
+        "coordinate": {
+          "expected_regions": 23,
+          "predicted_blocks": 101,
+          "matched_regions": 6,
+          "iou_sum": 4.682349124826591,
+          "out_of_bounds": 0,
+          "checked_boxes": 101
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 4,
+        "text": {
+          "character_errors": 3250,
+          "reference_characters": 4551,
+          "matched_reference_chars": 2779,
+          "word_errors": 686,
+          "reference_words": 825
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 97,
+            "pred_tokens": 97,
+            "matched_gt": 97,
+            "matched_pred": 97
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 120,
+          "predicted_regions_total": 176,
+          "matched_regions": 69,
+          "pairs_expected": 2346,
+          "pairs_concordant": 1600,
+          "adjacent_expected": 68,
+          "adjacent_preserved": 63,
+          "blocks_matched": 69
+        },
+        "coordinate": {
+          "expected_regions": 120,
+          "predicted_blocks": 176,
+          "matched_regions": 69,
+          "iou_sum": 39.568772399585605,
+          "out_of_bounds": 0,
+          "checked_boxes": 176
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 5,
+        "text": {
+          "character_errors": 2191,
+          "reference_characters": 3882,
+          "matched_reference_chars": 2249,
+          "word_errors": 531,
+          "reference_words": 708
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 37,
+            "pred_tokens": 36,
+            "matched_gt": 29,
+            "matched_pred": 29
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 126,
+          "predicted_regions_total": 184,
+          "matched_regions": 13,
+          "pairs_expected": 78,
+          "pairs_concordant": 59,
+          "adjacent_expected": 12,
+          "adjacent_preserved": 7,
+          "blocks_matched": 13
+        },
+        "coordinate": {
+          "expected_regions": 126,
+          "predicted_blocks": 184,
+          "matched_regions": 13,
+          "iou_sum": 8.11419014691469,
+          "out_of_bounds": 0,
+          "checked_boxes": 184
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 6,
+        "text": {
+          "character_errors": 4554,
+          "reference_characters": 4554,
+          "matched_reference_chars": 0,
+          "word_errors": 732,
+          "reference_words": 732
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 38,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 37,
+          "predicted_regions_total": 0,
+          "matched_regions": 0,
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 37,
+          "predicted_blocks": 0,
+          "matched_regions": 0,
+          "iou_sum": 0,
+          "out_of_bounds": 0,
+          "checked_boxes": 0
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 7,
+        "text": {
+          "character_errors": 3375,
+          "reference_characters": 5074,
+          "matched_reference_chars": 3002,
+          "word_errors": 696,
+          "reference_words": 857
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 1,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 38,
+            "pred_tokens": 38,
+            "matched_gt": 37,
+            "matched_pred": 37
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 18,
+          "predicted_regions_total": 143,
+          "matched_regions": 2,
+          "pairs_expected": 1,
+          "pairs_concordant": 1,
+          "adjacent_expected": 1,
+          "adjacent_preserved": 1,
+          "blocks_matched": 2
+        },
+        "coordinate": {
+          "expected_regions": 18,
+          "predicted_blocks": 143,
+          "matched_regions": 2,
+          "iou_sum": 1.3413196847893716,
+          "out_of_bounds": 0,
+          "checked_boxes": 143
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 8,
+        "text": {
+          "character_errors": 3061,
+          "reference_characters": 4371,
+          "matched_reference_chars": 2164,
+          "word_errors": 622,
+          "reference_words": 730
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 43,
+            "pred_tokens": 31,
+            "matched_gt": 31,
+            "matched_pred": 31
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 53,
+          "predicted_regions_total": 115,
+          "matched_regions": 12,
+          "pairs_expected": 66,
+          "pairs_concordant": 54,
+          "adjacent_expected": 11,
+          "adjacent_preserved": 6,
+          "blocks_matched": 12
+        },
+        "coordinate": {
+          "expected_regions": 53,
+          "predicted_blocks": 115,
+          "matched_regions": 12,
+          "iou_sum": 7.904502580614542,
+          "out_of_bounds": 0,
+          "checked_boxes": 115
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 9,
+        "text": {
+          "character_errors": 5046,
+          "reference_characters": 6419,
+          "matched_reference_chars": 3471,
+          "word_errors": 908,
+          "reference_words": 987
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 51,
+          "predicted_regions_total": 119,
+          "matched_regions": 11,
+          "pairs_expected": 55,
+          "pairs_concordant": 42,
+          "adjacent_expected": 10,
+          "adjacent_preserved": 9,
+          "blocks_matched": 11
+        },
+        "coordinate": {
+          "expected_regions": 51,
+          "predicted_blocks": 119,
+          "matched_regions": 11,
+          "iou_sum": 7.431824428509508,
+          "out_of_bounds": 0,
+          "checked_boxes": 119
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 10,
+        "text": {
+          "character_errors": 4023,
+          "reference_characters": 5451,
+          "matched_reference_chars": 2757,
+          "word_errors": 841,
+          "reference_words": 936
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 24,
+            "pred_tokens": 24,
+            "matched_gt": 19,
+            "matched_pred": 19
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 16,
+          "predicted_regions_total": 103,
+          "matched_regions": 5,
+          "pairs_expected": 10,
+          "pairs_concordant": 8,
+          "adjacent_expected": 4,
+          "adjacent_preserved": 3,
+          "blocks_matched": 5
+        },
+        "coordinate": {
+          "expected_regions": 16,
+          "predicted_blocks": 103,
+          "matched_regions": 5,
+          "iou_sum": 3.7951557396514364,
+          "out_of_bounds": 0,
+          "checked_boxes": 103
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 11,
+        "text": {
+          "character_errors": 1696,
+          "reference_characters": 4411,
+          "matched_reference_chars": 3403,
+          "word_errors": 333,
+          "reference_words": 742
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 1,
+            "pred_tokens": 1,
+            "matched_gt": 1,
+            "matched_pred": 1
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 23,
+            "pred_tokens": 24,
+            "matched_gt": 23,
+            "matched_pred": 23
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 20,
+          "predicted_regions_total": 202,
+          "matched_regions": 5,
+          "pairs_expected": 10,
+          "pairs_concordant": 8,
+          "adjacent_expected": 4,
+          "adjacent_preserved": 3,
+          "blocks_matched": 5
+        },
+        "coordinate": {
+          "expected_regions": 20,
+          "predicted_blocks": 202,
+          "matched_regions": 5,
+          "iou_sum": 3.5314024919331706,
+          "out_of_bounds": 0,
+          "checked_boxes": 202
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 12,
+        "text": {
+          "character_errors": 4111,
+          "reference_characters": 5530,
+          "matched_reference_chars": 2963,
+          "word_errors": 812,
+          "reference_words": 892
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 24,
+            "pred_tokens": 24,
+            "matched_gt": 24,
+            "matched_pred": 24
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 21,
+          "predicted_regions_total": 143,
+          "matched_regions": 5,
+          "pairs_expected": 10,
+          "pairs_concordant": 9,
+          "adjacent_expected": 4,
+          "adjacent_preserved": 3,
+          "blocks_matched": 5
+        },
+        "coordinate": {
+          "expected_regions": 21,
+          "predicted_blocks": 143,
+          "matched_regions": 5,
+          "iou_sum": 3.5385913919973713,
+          "out_of_bounds": 0,
+          "checked_boxes": 143
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": false,
+      "has_table_structure_reference": false,
+      "has_formula_reference": false,
+      "has_formula_latex_reference": false,
+      "has_reading_order_reference": true
+    }
+  },
+  "rescored": {
+    "source": "/tmp/pr-v12/benchmark-results/ocr-test-set-v1-v12/sample-results/OCR-002/paddle_only.json",
+    "benchmark_version": "1.2.1",
+    "engine_rerun": false,
+    "note": "metrics recomputed offline from the archived V1.2 document.json"
+  }
+}

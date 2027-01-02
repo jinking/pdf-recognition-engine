@@ -1,0 +1,302 @@
+{
+  "sample_id": "OCR-005",
+  "category": "two_column_academic",
+  "mode": "smart_routing",
+  "duration_seconds": 38.678356,
+  "error_type": null,
+  "ground_truth_status": "source_verified",
+  "engine": {
+    "document_id": "doc_8a5e9f6252de24f3d39e",
+    "document_status": "completed",
+    "page_count": 1,
+    "routes": {
+      "paddle_text_ocr": 1
+    },
+    "pages_completed": 1,
+    "pages_partial": 0,
+    "pages_failed": 0,
+    "provider_calls": 2,
+    "escalation_count": 1,
+    "pages_needing_review": 1,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 2,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "warning",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [],
+        "warnings": [
+          "reading_order: Preflight detected a multi-column layout but column-major reading order could not be verified"
+        ],
+        "escalation_count": 1,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 2
+        },
+        "provider_calls": 2
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-005",
+    "ground_truth_status": "source_verified",
+    "ground_truth_coverage": "block-level text/latex/html annotations, reading order and page attributes from the official annotation; no human re-verification of the demo export",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 0.7531631996568733,
+        "character_errors": 3512,
+        "reference_characters": 4663,
+        "text_completeness": 0.5974694402745014,
+        "wer": 0.9713896457765667,
+        "word_errors": 713,
+        "reference_words": 734,
+        "matched_reference_chars": 2786,
+        "unavailable_reason": null,
+        "gt_source": "OmniDocBench demo annotation (GitHub demo_data/omnidocbench_demo)",
+        "method": "normalized Levenshtein CER/WER and matched-character completeness on NFC/whitespace-collapsed text"
+      },
+      "numeric": {
+        "status": "measured",
+        "gt_source": "OmniDocBench demo annotation (GitHub demo_data/omnidocbench_demo)",
+        "method": "date/amount/identifier regex tokens matched one-to-one between reference and predicted text (Counter intersection); recall = matched GT tokens / GT tokens, precision = matched predicted tokens / predicted tokens",
+        "numeric_field_accuracy": 0.0,
+        "numeric_recall": 0.0,
+        "numeric_precision": 0.0,
+        "numeric_f1": null,
+        "true_positive": 0,
+        "false_negative": 7,
+        "false_positive": 2,
+        "gt_tokens": 7,
+        "pred_tokens": 2,
+        "counts": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 5,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 2,
+            "pred_tokens": 2,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "unavailable_reason": null,
+        "date_accuracy": null,
+        "date_precision": null,
+        "date_f1": null,
+        "amount_accuracy": 0.0,
+        "amount_precision": null,
+        "amount_f1": null,
+        "identifier_accuracy": 0.0,
+        "identifier_precision": 0.0,
+        "identifier_f1": null
+      },
+      "table": {
+        "gt_source": "OmniDocBench demo annotation (GitHub demo_data/omnidocbench_demo)",
+        "method": "one-to-one GT-table to predicted-table matching (greedy bbox IoU >= threshold, bbox-less GT consumes unused predictions in order); grid comparison on rowspan/colspan-expanded HTML reference",
+        "tables_expected": 1,
+        "tables_matched": 0,
+        "tables_scored": 1,
+        "tables_without_structure": 0,
+        "status": "measured",
+        "table_match_rate": 0.0,
+        "row_count_accuracy": 0.0,
+        "column_count_accuracy": 0.0,
+        "cell_recognition_accuracy": 0.0,
+        "cell_position_match_rate": 0.0,
+        "structure_complete_rate": 0.0,
+        "row_count_correct": 0,
+        "column_count_correct": 0,
+        "cells_expected": 72,
+        "cells_recognized": 0,
+        "positions_correct": 0,
+        "structure_complete_count": 0,
+        "unavailable_reason": null
+      },
+      "formula": {
+        "gt_source": "OmniDocBench demo annotation (GitHub demo_data/omnidocbench_demo)",
+        "method": "GT formulas with LaTeX are bbox-matched (IoU >= threshold, bbox-less GT consumes unused predictions in order) to predicted formula blocks; exact match on normalized LaTeX; unmatched GT formulas count as missing",
+        "formulas_expected": 0,
+        "formulas_without_latex": 0,
+        "formulas_with_latex": 0,
+        "formulas_matched": 0,
+        "formulas_missing": 0,
+        "formulas_exact": 0,
+        "formulas_incorrect": 0,
+        "formulas_extra": 0,
+        "status": "not_available",
+        "exact_match_rate": null,
+        "recall": null,
+        "precision": null,
+        "unavailable_reason": "Ground truth has no formula annotations"
+      },
+      "reading_order": {
+        "gt_source": "OmniDocBench demo annotation (GitHub demo_data/omnidocbench_demo)",
+        "method": "bbox-matched text regions ordered by GT reading_order vs predicted reading_order; pairwise concordance and adjacent preservation over matched regions",
+        "gt_regions_total": 16,
+        "predicted_regions_total": 156,
+        "matched_regions": 5,
+        "status": "measured",
+        "region_match_recall": 0.3125,
+        "region_match_precision": 0.03205128205128205,
+        "standard_reading_order_match_rate": 0.75,
+        "adjacent_order_accuracy": 0.75,
+        "pairwise_order_accuracy": 0.9,
+        "blocks_matched": 5,
+        "pairs_expected": 10,
+        "pairs_concordant": 9,
+        "adjacent_expected": 4,
+        "adjacent_preserved": 3,
+        "unavailable_reason": null
+      },
+      "coordinate": {
+        "status": "measured",
+        "gt_source": "OmniDocBench demo annotation (GitHub demo_data/omnidocbench_demo)",
+        "method": "type-agnostic greedy one-to-one bbox IoU >= threshold matching; out-of-bounds measured against page bounds",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": 0.747570715671717,
+        "bbox_precision": 0.04487179487179487,
+        "bbox_recall": 0.3684210526315789,
+        "bbox_f1": 0.08,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 19,
+        "predicted_blocks": 156,
+        "matched_regions": 7,
+        "iou_sum": 5.232995009702019,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 156,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "method": "wall clock seconds, provider (non-native) attempt calls, provider-reported API cost when present, escalation count, cache hits",
+        "document_seconds": 38.678356,
+        "page_seconds": 38.678356,
+        "provider_calls": 2,
+        "escalation_count": 1,
+        "api_cost": null,
+        "cost_known": false,
+        "unknown_cost_attempts": 2,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 1
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 3512,
+          "reference_characters": 4663,
+          "matched_reference_chars": 2786,
+          "word_errors": 713,
+          "reference_words": 734
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 5,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 2,
+            "pred_tokens": 2,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 1,
+          "tables_without_structure": 0,
+          "tables_matched": 0,
+          "scored_tables": 1,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 72,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_missing": 0,
+          "formulas_exact": 0,
+          "formulas_incorrect": 0,
+          "formulas_extra": 0
+        },
+        "reading_order": {
+          "gt_regions_total": 16,
+          "predicted_regions_total": 156,
+          "matched_regions": 5,
+          "pairs_expected": 10,
+          "pairs_concordant": 9,
+          "adjacent_expected": 4,
+          "adjacent_preserved": 3,
+          "blocks_matched": 5
+        },
+        "coordinate": {
+          "expected_regions": 19,
+          "predicted_blocks": 156,
+          "matched_regions": 7,
+          "iou_sum": 5.232995009702019,
+          "out_of_bounds": 0,
+          "checked_boxes": 156
+        },
+        "performance": {
+          "provider_calls": 2,
+          "escalation_count": 1,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 2,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": true,
+      "has_table_structure_reference": true,
+      "has_formula_reference": false,
+      "has_formula_latex_reference": false,
+      "has_reading_order_reference": true
+    }
+  },
+  "rescored": {
+    "source": "/tmp/pr-v12/benchmark-results/ocr-test-set-v1-v12/sample-results/OCR-005/smart_routing.json",
+    "benchmark_version": "1.2.1",
+    "engine_rerun": false,
+    "note": "metrics recomputed offline from the archived V1.2 document.json"
+  }
+}
