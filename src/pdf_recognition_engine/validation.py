@@ -8,11 +8,13 @@ from typing import Any
 
 from jsonschema import Draft202012Validator, FormatChecker
 
+from .models.document import migrate_document_to_v12, validate_document_model
 from .version import SCHEMA_VERSION
 
 SCHEMA_FILES = {
     "1.0.0": "document.schema.json",
     "1.1.0": "document.v1.1.schema.json",
+    "1.2.0": "document.v1.2.schema.json",
 }
 DEFAULT_SCHEMA_VERSION = SCHEMA_VERSION
 
@@ -51,7 +53,13 @@ def validate_document(
     version = schema_version or str(document.get("schema_version") or "1.0.0")
     validator = load_validator(schema_path, schema_version=version)
     errors = sorted(validator.iter_errors(document), key=lambda error: list(error.absolute_path))
-    return [f"{'/'.join(str(part) for part in error.absolute_path) or '$'}: {error.message}" for error in errors]
+    problems = [
+        f"{'/'.join(str(part) for part in error.absolute_path) or '$'}: {error.message}"
+        for error in errors
+    ]
+    if not schema_path and version == "1.2.0":
+        problems.extend(validate_document_model(document))
+    return problems
 
 
 def validate_document_file(
@@ -65,3 +73,20 @@ def validate_document_file(
     except (OSError, json.JSONDecodeError) as exc:
         return [f"Could not read JSON: {type(exc).__name__}"]
     return validate_document(document, schema_path, schema_version=schema_version)
+
+
+def load_document_compatible(
+    path: str | Path, *, target_version: str | None = None
+) -> dict[str, Any]:
+    """Read a V1.0/V1.1/V1.2 document and optionally migrate it to V1.2.
+
+    Raw provider evidence is never rewritten; migration only reorganizes the
+    document model (legacy embedded regions become Page.regions + region_ids).
+    """
+
+    document = json.loads(Path(path).read_text(encoding="utf-8"))
+    if target_version is None:
+        return document
+    if target_version != "1.2.0":
+        raise ValueError(f"Unsupported migration target version: {target_version!r}")
+    return migrate_document_to_v12(document)

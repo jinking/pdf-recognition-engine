@@ -6,6 +6,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from .quality.reading_order import order_blocks_column_major
+
 _LIST_PREFIX = re.compile(r"^\s*(?:[•●▪◦]|\d+[.、)]|[一二三四五六七八九十]+[、.])")
 _FORMULA_MARKERS = re.compile(r"[∑∫√≤≥≠≈±]|\\(?:frac|sqrt|sum|int)")
 
@@ -108,7 +110,7 @@ def extract_native_page(path: str | Path, page_index: int, password: str | None 
                 block["block_id"] = f"p{page_index + 1}_fallback_table{reading_order}"
                 reading_order += 1
                 blocks.append(block)
-        blocks.sort(key=lambda item: (item.get("bbox") or [0, 0])[1])
+        blocks = order_blocks_column_major(blocks, float(page.cropbox.width))
         for index, block in enumerate(blocks, start=1):
             block["reading_order"] = index
         return blocks, warnings

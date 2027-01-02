@@ -1,0 +1,1538 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/pdf-recognition-engine/v1.2/document.schema.json",
+  "title": "PDF Recognition Engine Document Schema v1.2",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "document",
+    "pages",
+    "processing",
+    "quality_summary",
+    "assets"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.2.0"
+    },
+    "document": {
+      "type": "object",
+      "required": [
+        "document_id",
+        "source_name",
+        "source_sha256",
+        "source_mime_type",
+        "source_type",
+        "page_count",
+        "status"
+      ],
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_name": {
+          "type": "string"
+        },
+        "source_sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "source_mime_type": {
+          "type": "string"
+        },
+        "source_type": {
+          "enum": [
+            "pdf",
+            "image"
+          ]
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "language": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "partial",
+            "failed",
+            "needs_review"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "page_number",
+          "page_width",
+          "page_height",
+          "rotation",
+          "coordinate_system",
+          "source_type",
+          "route",
+          "status",
+          "blocks",
+          "quality",
+          "processing_attempts",
+          "regions"
+        ],
+        "properties": {
+          "page_number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "page_width": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "page_height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "rotation": {
+            "type": "integer"
+          },
+          "coordinate_system": {
+            "type": "string"
+          },
+          "source_type": {
+            "enum": [
+              "native_pdf",
+              "scanned_pdf",
+              "hybrid",
+              "image"
+            ]
+          },
+          "route": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "processing",
+              "completed",
+              "partial",
+              "failed",
+              "needs_review",
+              "skipped"
+            ]
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "block_id",
+                "type",
+                "text",
+                "reading_order",
+                "provider",
+                "warnings",
+                "region_ids"
+              ],
+              "properties": {
+                "block_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "type": {
+                  "enum": [
+                    "heading",
+                    "paragraph",
+                    "list",
+                    "table",
+                    "formula",
+                    "figure",
+                    "caption",
+                    "header",
+                    "footer",
+                    "footnote",
+                    "stamp",
+                    "handwriting",
+                    "unknown"
+                  ]
+                },
+                "text": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "V1.0 canonical recognition text; null for structure-only blocks (table/figure)."
+                },
+                "final_text": {
+                  "type": "string",
+                  "description": "Final text after accepted corrections. Markdown uses this when present."
+                },
+                "bbox": {
+                  "$ref": "#/$defs/bbox"
+                },
+                "reading_order": {
+                  "type": "integer"
+                },
+                "confidence": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "source_region": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/textRegion"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "V1.1 compatibility field only. V1.2 writers emit Page.regions + Block.region_ids instead of embedding a Region object. Migrated documents may keep it; it must agree with the canonical region_ids when present."
+                },
+                "warnings": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "recognition": {
+                  "type": "object",
+                  "properties": {
+                    "raw_text": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "model_version": {
+                      "type": "string"
+                    },
+                    "source_kind": {
+                      "enum": [
+                        "native_pdf",
+                        "ocr",
+                        "image_derived_vlm",
+                        "unknown"
+                      ]
+                    },
+                    "confidence": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "raw_response_sha256": {
+                      "type": "string",
+                      "pattern": "^[a-fA-F0-9]{64}$"
+                    },
+                    "provider_text": {
+                      "type": "string"
+                    },
+                    "raw_text_available": {
+                      "type": "boolean"
+                    },
+                    "provider_stage": {
+                      "enum": [
+                        "raw_ocr",
+                        "postprocessed_parser_output",
+                        "native_extraction",
+                        "unknown"
+                      ]
+                    },
+                    "provider_payload_asset_id": {
+                      "type": "string"
+                    },
+                    "recognition_score": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "detection_score": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "score_status": {
+                      "enum": [
+                        "available",
+                        "partially_available",
+                        "not_provided",
+                        "not_applicable"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "provider_text",
+                    "provider_stage",
+                    "raw_text_available"
+                  ]
+                },
+                "normalization": {
+                  "type": "object",
+                  "required": [
+                    "normalized_text",
+                    "rules_applied"
+                  ],
+                  "properties": {
+                    "normalized_text": {
+                      "type": "string"
+                    },
+                    "rules_applied": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "ruleset_version": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": true
+                },
+                "correction": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "candidates"
+                  ],
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "not_applicable",
+                        "not_needed",
+                        "suggested",
+                        "auto_accepted",
+                        "human_accepted",
+                        "rejected",
+                        "unresolved",
+                        "partial"
+                      ]
+                    },
+                    "risk_level": {
+                      "enum": [
+                        "R0",
+                        "R1",
+                        "R2",
+                        "R3",
+                        "unknown"
+                      ]
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/correctionCandidate"
+                      }
+                    },
+                    "applied_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "pending_count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "regions": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/$defs/textRegion"
+                      }
+                    },
+                    "provider_stage": {
+                      "enum": [
+                        "raw_ocr",
+                        "postprocessed_parser_output",
+                        "native_extraction",
+                        "unknown"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                },
+                "table": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/table"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "formula": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/formula"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "asset_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "provider_bbox": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/providerBBox"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "region_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Canonical references to Page.regions[].region_id owned by this block."
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "quality": {
+            "type": "object",
+            "required": [
+              "needs_review",
+              "warnings"
+            ],
+            "properties": {
+              "text_layer_quality": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0,
+                "maximum": 1
+              },
+              "text_completeness_status": {
+                "type": "string"
+              },
+              "structure_status": {
+                "type": "string"
+              },
+              "reading_order_status": {
+                "type": "string"
+              },
+              "table_status": {
+                "type": "string"
+              },
+              "correction_status": {
+                "enum": [
+                  "not_applicable",
+                  "pass",
+                  "needs_review",
+                  "partial",
+                  "failed"
+                ]
+              },
+              "correction_candidates": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "correction_applied": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "needs_review": {
+                "type": "boolean"
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": true
+          },
+          "processing_attempts": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "source_page_asset_id": {
+            "type": "string"
+          },
+          "ocr_input_asset_id": {
+            "type": "string"
+          },
+          "render_dpi": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "source_transform_status": {
+            "enum": [
+              "identity",
+              "available",
+              "unavailable",
+              "unverified",
+              "not_applicable"
+            ]
+          },
+          "regions": {
+            "type": "array",
+            "description": "Page-level recognition regions. Region IDs are unique within the page.",
+            "items": {
+              "$ref": "#/$defs/textRegion"
+            }
+          },
+          "quality_report": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/qualityReport"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Independent per-dimension quality assessment produced by the V1.2 quality evaluator."
+          },
+          "route_plan": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/routePlan"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Executable routing plan and its quality-gated escalation policy."
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "processing": {
+      "type": "object",
+      "required": [
+        "engine_version",
+        "routing_rules_version"
+      ],
+      "properties": {
+        "engine_version": {
+          "type": "string"
+        },
+        "routing_rules_version": {
+          "type": "string"
+        },
+        "correction_engine_version": {
+          "type": "string"
+        },
+        "correction_ruleset_version": {
+          "type": "string"
+        },
+        "correction_prompt_version": {
+          "type": "string"
+        },
+        "dictionary_version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    },
+    "quality_summary": {
+      "type": "object",
+      "required": [
+        "status",
+        "pages_passed",
+        "pages_failed",
+        "pages_needing_review"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "pass",
+            "partial",
+            "fail",
+            "needs_review"
+          ]
+        },
+        "pages_passed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pages_failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pages_needing_review": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correction_candidates": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correction_auto_accepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correction_human_accepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "correction_unresolved": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "critical_field_auto_changes": {
+          "const": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/asset"
+      }
+    },
+    "migration": {
+      "type": "object",
+      "description": "Record of lossless migration from an older schema version.",
+      "properties": {
+        "from_schema_version": {
+          "type": "string"
+        },
+        "to_schema_version": {
+          "type": "string"
+        },
+        "derived_compatibility_fields": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "visualVerification": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "not_run",
+            "candidate_supported",
+            "original_supported",
+            "other_text_supported",
+            "unreadable",
+            "inconclusive"
+          ]
+        },
+        "provider": {
+          "type": "string"
+        },
+        "model_version": {
+          "type": "string"
+        },
+        "crop_asset_id": {
+          "type": "string"
+        },
+        "source_asset_id": {
+          "type": "string"
+        },
+        "source_frame": {
+          "enum": [
+            "original_page",
+            "ocr_input_image",
+            "rectified_page",
+            "provider_rendered_page",
+            "unknown"
+          ]
+        },
+        "coordinate_system": {
+          "enum": [
+            "pixel_top_left",
+            "normalized_0_1",
+            "pdf_point",
+            "unknown"
+          ]
+        },
+        "source_transform_id": {
+          "type": "string"
+        },
+        "bbox": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "selected_text": {
+          "type": "string"
+        },
+        "visual_evidence": {
+          "type": "string"
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "score_type": {
+          "enum": [
+            "uncalibrated_model_score",
+            "calibrated_probability",
+            "not_available"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "correctionCandidate": {
+      "type": "object",
+      "required": [
+        "candidate_id",
+        "basis_field",
+        "raw_start",
+        "raw_end",
+        "original",
+        "replacement",
+        "category",
+        "method",
+        "decision",
+        "visual_verification"
+      ],
+      "properties": {
+        "candidate_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "raw_start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "raw_end": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "original": {
+          "type": "string"
+        },
+        "replacement": {
+          "type": "string"
+        },
+        "category": {
+          "enum": [
+            "confusable_char",
+            "homophone",
+            "missing_char",
+            "extra_char",
+            "word_error",
+            "terminology",
+            "punctuation",
+            "line_break",
+            "other"
+          ]
+        },
+        "method": {
+          "enum": [
+            "rule",
+            "dictionary",
+            "pycorrector_macbert4csc",
+            "pycorrector_qwen3_ctc",
+            "llm_candidate",
+            "ocr_engine_disagreement",
+            "human"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "model_version": {
+          "type": "string"
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "score_type": {
+          "enum": [
+            "uncalibrated_model_score",
+            "calibrated_probability",
+            "rule_score",
+            "not_available"
+          ]
+        },
+        "trigger_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "risk_level": {
+          "enum": [
+            "R0",
+            "R1",
+            "R2",
+            "R3",
+            "unknown"
+          ]
+        },
+        "visual_verification": {
+          "$ref": "#/$defs/visualVerification"
+        },
+        "decision": {
+          "enum": [
+            "pending",
+            "auto_accepted",
+            "human_accepted",
+            "rejected",
+            "abstained"
+          ]
+        },
+        "decision_reason": {
+          "type": "string"
+        },
+        "decided_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "decided_by": {
+          "type": "string"
+        },
+        "basis_field": {
+          "enum": [
+            "recognition.raw_text",
+            "recognition.provider_text",
+            "normalization.normalized_text"
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "textRegion": {
+      "type": "object",
+      "required": [
+        "region_id",
+        "page_number",
+        "provider",
+        "provider_stage",
+        "granularity",
+        "text",
+        "score_status"
+      ],
+      "properties": {
+        "region_id": {
+          "type": "string"
+        },
+        "page_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "provider": {
+          "type": "string"
+        },
+        "provider_version": {
+          "type": "string"
+        },
+        "provider_stage": {
+          "enum": [
+            "raw_ocr",
+            "postprocessed_parser_output",
+            "native_extraction",
+            "unknown"
+          ]
+        },
+        "granularity": {
+          "enum": [
+            "character",
+            "line",
+            "block",
+            "cell",
+            "table",
+            "page"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "bbox": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "format": {
+              "enum": [
+                "polygon",
+                "xyxy"
+              ]
+            },
+            "coordinates": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    }
+                  }
+                ]
+              }
+            },
+            "coordinate_system": {
+              "enum": [
+                "pixel_top_left",
+                "normalized_0_1",
+                "normalized_0_1000",
+                "pdf_point",
+                "unknown"
+              ]
+            },
+            "coordinate_frame": {
+              "enum": [
+                "source_page",
+                "ocr_input_image",
+                "rectified_page",
+                "provider_rendered_page",
+                "unknown"
+              ]
+            },
+            "image_width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "image_height": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "page_width_pt": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "page_height_pt": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "source_transform_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "format",
+            "coordinates",
+            "coordinate_system",
+            "coordinate_frame"
+          ],
+          "additionalProperties": true
+        },
+        "recognition_score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "detection_score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "score_status": {
+          "enum": [
+            "available",
+            "partially_available",
+            "not_provided",
+            "not_applicable"
+          ]
+        },
+        "source_asset_id": {
+          "type": "string"
+        },
+        "source_fields": {
+          "type": "object"
+        },
+        "provider_bbox": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/providerBBox"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider_payload_asset_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "alignment_status": {
+          "enum": [
+            "verified",
+            "unverified",
+            "not_applicable"
+          ]
+        },
+        "coordinate_system": {
+          "enum": [
+            "pixel_top_left",
+            "normalized_0_1",
+            "normalized_0_1000",
+            "pdf_point",
+            "unknown"
+          ],
+          "description": "Explicit coordinate system of the region bbox / provider_bbox."
+        },
+        "provider_region_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "crop_asset_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "region_label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": true,
+      "description": "V1.2 page region with explicit coordinate system and provider provenance."
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "table_id",
+        "row_count",
+        "column_count",
+        "cells"
+      ],
+      "properties": {
+        "table_id": {
+          "type": "string"
+        },
+        "bbox": {
+          "$ref": "#/$defs/bbox"
+        },
+        "row_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "column_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cells": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/cell"
+          }
+        },
+        "html": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "markdown": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "row_index",
+        "column_index",
+        "row_span",
+        "column_span",
+        "text"
+      ],
+      "properties": {
+        "row_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "column_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "row_span": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column_span": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "text": {
+          "type": "string"
+        },
+        "bbox": {
+          "$ref": "#/$defs/bbox"
+        },
+        "confidence": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "is_header": {
+          "type": "boolean"
+        }
+      }
+    },
+    "formula": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "raw_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "recognition_status": {
+          "enum": [
+            "recognized",
+            "partial",
+            "unrecognized"
+          ]
+        },
+        "bbox": {
+          "$ref": "#/$defs/bbox"
+        }
+      }
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "asset_id",
+        "type",
+        "path"
+      ],
+      "properties": {
+        "asset_id": {
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "page_render",
+            "source_page_render",
+            "ocr_input_image",
+            "verification_crop",
+            "provider_raw_json",
+            "provider_raw_zip",
+            "provider_rendered_page",
+            "figure",
+            "crop",
+            "source_attachment"
+          ]
+        },
+        "page_number": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      }
+    },
+    "providerBBox": {
+      "type": "object",
+      "required": [
+        "format",
+        "coordinates",
+        "coordinate_system",
+        "coordinate_frame"
+      ],
+      "properties": {
+        "format": {
+          "enum": [
+            "polygon",
+            "xyxy"
+          ]
+        },
+        "coordinates": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            ]
+          }
+        },
+        "coordinate_system": {
+          "enum": [
+            "pixel_top_left",
+            "normalized_0_1",
+            "normalized_0_1000",
+            "pdf_point",
+            "unknown"
+          ]
+        },
+        "coordinate_frame": {
+          "enum": [
+            "source_page",
+            "ocr_input_image",
+            "rectified_page",
+            "provider_rendered_page",
+            "unknown"
+          ]
+        },
+        "page_width_pt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "page_height_pt": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "image_width": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "image_height": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "source_field": {
+          "type": "string"
+        },
+        "source_transform_id": {
+          "type": "string"
+        },
+        "coordinates_status": {
+          "enum": [
+            "valid",
+            "invalid_non_finite"
+          ],
+          "description": "Set to invalid_non_finite when raw provider coordinates were non-finite and were not retained in canonical JSON."
+        }
+      },
+      "additionalProperties": true
+    },
+    "bbox": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "number"
+      }
+    },
+    "dimensionReport": {
+      "type": "object",
+      "required": [
+        "status",
+        "findings",
+        "engineering_indicators",
+        "content_indicators"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "status": {
+          "enum": [
+            "pass",
+            "warning",
+            "fail",
+            "not_applicable"
+          ]
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "code",
+              "severity",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "failure",
+                  "warning"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "engineering_indicators": {
+          "type": "object"
+        },
+        "content_indicators": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "not_measured",
+                "measured"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    "qualityReport": {
+      "type": "object",
+      "required": [
+        "page_number",
+        "dimensions",
+        "overall_status",
+        "hard_failures",
+        "warnings",
+        "recommended_action",
+        "quality_policy_version"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "page_number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "dimensions": {
+          "type": "object",
+          "required": [
+            "text",
+            "structure",
+            "table",
+            "formula",
+            "reading_order",
+            "coordinate",
+            "asset"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "$ref": "#/$defs/dimensionReport"
+            },
+            "structure": {
+              "$ref": "#/$defs/dimensionReport"
+            },
+            "table": {
+              "$ref": "#/$defs/dimensionReport"
+            },
+            "formula": {
+              "$ref": "#/$defs/dimensionReport"
+            },
+            "reading_order": {
+              "$ref": "#/$defs/dimensionReport"
+            },
+            "coordinate": {
+              "$ref": "#/$defs/dimensionReport"
+            },
+            "asset": {
+              "$ref": "#/$defs/dimensionReport"
+            }
+          }
+        },
+        "overall_status": {
+          "enum": [
+            "pass",
+            "warning",
+            "fail",
+            "not_applicable"
+          ]
+        },
+        "hard_failures": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "recommended_action": {
+          "enum": [
+            "accept",
+            "retry",
+            "escalate",
+            "partial",
+            "review"
+          ]
+        },
+        "quality_policy_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decision_reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "routePlan": {
+      "type": "object",
+      "required": [
+        "primary",
+        "fallbacks",
+        "task_type",
+        "max_attempts",
+        "retry_policy",
+        "escalation_conditions",
+        "budget_policy",
+        "reason",
+        "rules_version"
+      ],
+      "additionalProperties": true,
+      "properties": {
+        "primary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallbacks": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "task_type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "max_attempts": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "retry_policy": {
+          "type": "object"
+        },
+        "escalation_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "budget_policy": {
+          "type": "object"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rules_version": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "description": "V1.2 canonical document contract. Page.regions is the formal region list and Block.region_ids is the canonical block-to-region relation; V1.1 source_region is a deprecated compatibility field and is not emitted by V1.2 writers."
+}

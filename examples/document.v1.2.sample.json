@@ -1,0 +1,346 @@
+{
+  "schema_version": "1.2.0",
+  "document": {
+    "document_id": "doc_correction_example",
+    "source_name": "correction-example.pdf",
+    "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "source_mime_type": "application/pdf",
+    "source_type": "pdf",
+    "page_count": 1,
+    "language": [
+      "zh-CN"
+    ],
+    "status": "completed"
+  },
+  "pages": [
+    {
+      "page_number": 1,
+      "page_width": 595.0,
+      "page_height": 903.0,
+      "rotation": 0,
+      "coordinate_system": "top_left_pdf_point",
+      "source_type": "scanned_pdf",
+      "route": "mineru_vlm",
+      "status": "completed",
+      "render_dpi": 200,
+      "source_page_asset_id": "assets/page-0001.png",
+      "ocr_input_asset_id": "assets/page-0001.png",
+      "source_transform_status": "identity",
+      "blocks": [
+        {
+          "block_id": "p1_b1",
+          "type": "paragraph",
+          "text": "北京十四中初二期中考试数学试卷",
+          "final_text": "北京十四中初二期中考试数学试卷",
+          "bbox": [
+            50.0,
+            60.0,
+            520.0,
+            95.0
+          ],
+          "reading_order": 1,
+          "confidence": null,
+          "provider": "mineru",
+          "asset_id": "assets/p0001_0123456789abcdef.png",
+          "provider_bbox": {
+            "format": "xyxy",
+            "coordinates": [
+              84,
+              133,
+              874,
+              210
+            ],
+            "coordinate_system": "normalized_0_1000",
+            "coordinate_frame": "provider_rendered_page",
+            "page_width_pt": 595.0,
+            "page_height_pt": 903.0,
+            "source_field": "content_list_v2[].bbox"
+          },
+          "warnings": [],
+          "recognition": {
+            "provider": "mineru",
+            "provider_stage": "postprocessed_parser_output",
+            "source_kind": "image_derived_vlm",
+            "provider_text": "北京十四中初二期中考试数学试卷",
+            "raw_text_available": false,
+            "recognition_score": null,
+            "detection_score": null,
+            "score_status": "not_provided",
+            "confidence": null,
+            "provider_payload_asset_id": "provider/mineru/page-0001.zip"
+          },
+          "normalization": {
+            "normalized_text": "北京十四中初二期中考试数学试卷",
+            "rules_applied": [
+              "trim_whitespace"
+            ],
+            "ruleset_version": "1.0.0"
+          },
+          "correction": {
+            "status": "suggested",
+            "risk_level": "R1",
+            "applied_count": 0,
+            "pending_count": 1,
+            "provider_stage": "postprocessed_parser_output",
+            "candidates": [
+              {
+                "candidate_id": "p1_b1_c1",
+                "basis_field": "recognition.provider_text",
+                "raw_start": 8,
+                "raw_end": 9,
+                "original": "式",
+                "replacement": "试",
+                "category": "confusable_char",
+                "method": "ocr_engine_disagreement",
+                "model": "paddleocr",
+                "model_version": "PP-OCRv6",
+                "score": 0.62,
+                "score_type": "not_available",
+                "trigger_reasons": [
+                  "provider_disagreement"
+                ],
+                "risk_level": "R1",
+                "decision": "pending",
+                "decision_reason": "等待人工确认",
+                "visual_verification": {
+                  "status": "candidate_supported",
+                  "provider": "mineru",
+                  "model_version": "vlm",
+                  "source_asset_id": "assets/page-0001.png",
+                  "source_frame": "provider_rendered_page",
+                  "coordinate_system": "normalized_0_1",
+                  "bbox": [
+                    0.084,
+                    0.133,
+                    0.874,
+                    0.21
+                  ],
+                  "selected_text": "考试",
+                  "visual_evidence": "裁剪区域中的字形与候选一致",
+                  "score": null,
+                  "score_type": "not_available"
+                }
+              }
+            ]
+          },
+          "region_ids": [
+            "p1_mineru_block_0001"
+          ]
+        },
+        {
+          "block_id": "p1_b2",
+          "type": "table",
+          "text": null,
+          "bbox": [
+            50.0,
+            320.0,
+            520.0,
+            430.0
+          ],
+          "reading_order": 2,
+          "confidence": null,
+          "provider": "mineru",
+          "asset_id": "assets/p0001_fedcba9876543210.png",
+          "provider_bbox": {
+            "format": "xyxy",
+            "coordinates": [
+              84,
+              354,
+              874,
+              476
+            ],
+            "coordinate_system": "normalized_0_1000",
+            "coordinate_frame": "provider_rendered_page",
+            "page_width_pt": 595.0,
+            "page_height_pt": 903.0,
+            "source_field": "content_list_v2[].bbox"
+          },
+          "warnings": [
+            "NOT_VERIFIED: table cell geometry was not verified; no cell bbox is claimed"
+          ],
+          "table": {
+            "table_id": "p1_t1",
+            "bbox": [
+              50.0,
+              320.0,
+              520.0,
+              430.0
+            ],
+            "row_count": 0,
+            "column_count": 0,
+            "cells": [],
+            "cell_geometry_status": "not_verified"
+          },
+          "recognition": {
+            "provider": "mineru",
+            "provider_stage": "postprocessed_parser_output",
+            "source_kind": "image_derived_vlm",
+            "provider_text": "",
+            "raw_text_available": false,
+            "recognition_score": null,
+            "detection_score": null,
+            "score_status": "not_provided",
+            "confidence": null,
+            "provider_payload_asset_id": "provider/mineru/page-0001.zip"
+          },
+          "normalization": {
+            "normalized_text": "",
+            "rules_applied": [],
+            "ruleset_version": "1.0.0"
+          },
+          "correction": {
+            "status": "not_applicable",
+            "candidates": []
+          },
+          "region_ids": []
+        }
+      ],
+      "quality": {
+        "text_completeness_status": "pass",
+        "structure_status": "pass",
+        "reading_order_status": "pass",
+        "table_status": "not_verified",
+        "needs_review": true,
+        "warnings": [
+          "Table cell geometry stays NOT_VERIFIED for this sample"
+        ]
+      },
+      "processing_attempts": [
+        {
+          "route": "mineru_vlm",
+          "provider": "mineru",
+          "status": "success",
+          "region_count": 2,
+          "raw_payload_asset_id": "provider/mineru/page-0001.zip",
+          "raw_payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "raw_payload_bytes": 6677,
+          "adapter": {
+            "adapter_name": "mineru_cloud_v4",
+            "adapter_version": "1.1.0",
+            "provider_version": null,
+            "api_version": "api/v4",
+            "model": "vlm",
+            "provider_stage": "postprocessed_parser_output",
+            "page_number_source": "page_array_index",
+            "raw_payload_asset_id": "provider/mineru/page-0001.zip",
+            "raw_payload_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+            "raw_payload_bytes": 6677,
+            "raw_text_available": false,
+            "region_count": 2,
+            "provider_internal_scores": {
+              "model_json_score": {
+                "status": "not_verified",
+                "score_max": 0.93,
+                "score_min": 0.71
+              }
+            },
+            "adapter_extra": {
+              "table_cell_geometry": "not_verified"
+            }
+          },
+          "warnings": []
+        }
+      ],
+      "regions": [
+        {
+          "region_id": "p1_mineru_block_0001",
+          "page_number": 1,
+          "page_number_source": "page_array_index",
+          "provider": "mineru",
+          "provider_stage": "postprocessed_parser_output",
+          "granularity": "block",
+          "text": "北京十四中初二期中考试数学试卷",
+          "bbox": {
+            "format": "xyxy",
+            "coordinates": [
+              50.0,
+              60.0,
+              520.0,
+              95.0
+            ],
+            "coordinate_system": "pdf_point",
+            "coordinate_frame": "source_page",
+            "page_width_pt": 595.0,
+            "page_height_pt": 903.0
+          },
+          "recognition_score": null,
+          "detection_score": null,
+          "score_status": "not_provided",
+          "alignment_status": "verified",
+          "source_asset_id": "assets/page-0001.png",
+          "provider_payload_asset_id": "provider/mineru/page-0001.zip",
+          "source_fields": {
+            "text": "content_list_v2[].content.paragraph_content[].content",
+            "bbox": "content_list_v2[].bbox"
+          },
+          "provider_bbox": {
+            "format": "xyxy",
+            "coordinates": [
+              84,
+              133,
+              874,
+              210
+            ],
+            "coordinate_system": "normalized_0_1000",
+            "coordinate_frame": "provider_rendered_page",
+            "page_width_pt": 595.0,
+            "page_height_pt": 903.0,
+            "source_field": "content_list_v2[].bbox"
+          },
+          "coordinate_system": "pdf_point"
+        }
+      ]
+    }
+  ],
+  "processing": {
+    "engine_version": "1.1.0",
+    "routing_rules_version": "1.2.0"
+  },
+  "quality_summary": {
+    "status": "needs_review",
+    "pages_passed": 1,
+    "pages_failed": 0,
+    "pages_needing_review": 1,
+    "correction_candidates": 1,
+    "correction_auto_accepted": 0,
+    "correction_human_accepted": 0,
+    "correction_unresolved": 1,
+    "critical_field_auto_changes": 0
+  },
+  "assets": [
+    {
+      "asset_id": "assets/page-0001.png",
+      "type": "source_page_render",
+      "page_number": 1,
+      "path": "assets/page-0001.png",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "asset_id": "assets/p0001_0123456789abcdef.png",
+      "type": "figure",
+      "page_number": 1,
+      "path": "assets/p0001_0123456789abcdef.png",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "asset_id": "assets/p0001_fedcba9876543210.png",
+      "type": "figure",
+      "page_number": 1,
+      "path": "assets/p0001_fedcba9876543210.png",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "asset_id": "provider/mineru/page-0001.zip",
+      "type": "provider_raw_zip",
+      "page_number": 1,
+      "path": "provider/mineru/page-0001.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  ],
+  "migration": {
+    "from_schema_version": "1.1.0",
+    "to_schema_version": "1.2.0",
+    "derived_compatibility_fields": 1,
+    "note": "Legacy embedded Block.source_region values were preserved in Page.regions and referenced through Block.region_ids; provider raw evidence was not modified."
+  }
+}

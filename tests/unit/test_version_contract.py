@@ -64,9 +64,10 @@ def test_adapter_classes_report_the_versions_declared_in_the_module() -> None:
 
 
 def test_the_three_version_axes_are_declared_separately() -> None:
-    assert ENGINE_VERSION == "1.1.0"
-    assert SCHEMA_VERSION == "1.1.0"
-    assert MANIFEST_VERSION == "1.1.0"
+    assert ENGINE_VERSION == "1.2.0"
+    assert SCHEMA_VERSION == "1.2.0"
+    assert MANIFEST_VERSION == "1.2.0"
+    assert "1.1.0" in SUPPORTED_SCHEMA_VERSIONS
     # The optional middle-json adapter is not on the main line and its
     # parsing contract did not change, so it keeps its own version.
     assert ADAPTER_VERSIONS["mineru_middle_json"] == "1.0.0"

@@ -1,0 +1,333 @@
+{
+  "sample_id": "OCR-007",
+  "category": "chinese_form",
+  "mode": "smart_routing",
+  "duration_seconds": 80.22216,
+  "error_type": null,
+  "ground_truth_status": "source_verified",
+  "engine": {
+    "document_id": "doc_a0e892ab1d356e8b00e3",
+    "document_status": "completed",
+    "page_count": 2,
+    "routes": {
+      "mineru_vlm": 1,
+      "paddle_text_ocr": 1
+    },
+    "pages_completed": 2,
+    "pages_partial": 0,
+    "pages_failed": 0,
+    "provider_calls": 3,
+    "escalation_count": 1,
+    "pages_needing_review": 1,
+    "api_cost": null,
+    "cost_known": false,
+    "unknown_cost_attempts": 3,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "mineru_vlm",
+        "status": "completed",
+        "quality_overall_status": "pass",
+        "recommended_action": "accept",
+        "needs_review": false,
+        "hard_failures": [],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 1
+      },
+      {
+        "page_number": 2,
+        "route": "paddle_text_ocr",
+        "status": "completed",
+        "quality_overall_status": "fail",
+        "recommended_action": "review",
+        "needs_review": true,
+        "hard_failures": [
+          "formula: Preflight detected 4 formula candidate(s) but no formula block was recovered"
+        ],
+        "warnings": [
+          "reading_order: Blocks are not ordered column-by-column on a 2-column page"
+        ],
+        "escalation_count": 1,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 2
+        },
+        "provider_calls": 2
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-007",
+    "ground_truth_status": "source_verified",
+    "ground_truth_coverage": "2 forms, entity level text + bbox + word boxes + key-value linking",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1,
+      2
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 0.42848219862585885,
+        "character_errors": 686,
+        "reference_characters": 1601,
+        "text_completeness": 0.7301686445971268,
+        "wer": 0.7368421052631579,
+        "word_errors": 140,
+        "reference_words": 190,
+        "matched_reference_chars": 1169,
+        "unavailable_reason": null
+      },
+      "numeric": {
+        "status": "measured",
+        "numeric_field_accuracy": 0.5,
+        "counts": {
+          "date": {
+            "gt_tokens": 2,
+            "pred_tokens": 2,
+            "matched_gt": 1,
+            "matched_pred": 1
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "unavailable_reason": null,
+        "date_accuracy": 0.5,
+        "date_precision": 0.5,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "identifier_accuracy": null,
+        "identifier_precision": null
+      },
+      "table": {
+        "status": "not_available",
+        "row_count_accuracy": null,
+        "column_count_accuracy": null,
+        "cell_recognition_accuracy": null,
+        "cell_position_match_rate": null,
+        "structure_complete_rate": null,
+        "tables_expected": 0,
+        "tables_without_structure": 0,
+        "unavailable_reason": "Ground truth has no table annotations"
+      },
+      "formula": {
+        "status": "not_available",
+        "exact_match_rate": null,
+        "structure_error_rate": null,
+        "formulas_expected": 0,
+        "formulas_without_latex": 0,
+        "unavailable_reason": "Ground truth formula LaTeX reference is unavailable"
+      },
+      "reading_order": {
+        "status": "not_available",
+        "standard_reading_order_match_rate": null,
+        "pairwise_order_accuracy": null,
+        "blocks_matched": 0,
+        "unavailable_reason": "Insufficient matched blocks to evaluate reading order"
+      },
+      "coordinate": {
+        "status": "measured",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": 0.7226461197690184,
+        "bbox_precision": 0.6148148148148148,
+        "bbox_recall": 0.4368421052631579,
+        "bbox_f1": 0.5107692307692308,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 190,
+        "predicted_blocks": 135,
+        "matched_regions": 83,
+        "iou_sum": 59.97962794082852,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 135,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "document_seconds": 80.22216,
+        "page_seconds": 40.11108,
+        "provider_calls": 3,
+        "escalation_count": 1,
+        "api_cost": null,
+        "cost_known": false,
+        "unknown_cost_attempts": 3,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 2
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 242,
+          "reference_characters": 575,
+          "matched_reference_chars": 421,
+          "word_errors": 52,
+          "reference_words": 71
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_exact": 0,
+          "formulas_structure_error": 0
+        },
+        "reading_order": {
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 71,
+          "predicted_blocks": 34,
+          "matched_regions": 9,
+          "iou_sum": 6.653025644849731,
+          "out_of_bounds": 0,
+          "checked_boxes": 34
+        },
+        "performance": {
+          "provider_calls": 1,
+          "escalation_count": 0,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 1,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      },
+      {
+        "page_number": 2,
+        "text": {
+          "character_errors": 444,
+          "reference_characters": 1026,
+          "matched_reference_chars": 748,
+          "word_errors": 88,
+          "reference_words": 119
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 2,
+            "pred_tokens": 2,
+            "matched_gt": 1,
+            "matched_pred": 1
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 0,
+          "formulas_without_latex": 0,
+          "formulas_matched": 0,
+          "formulas_exact": 0,
+          "formulas_structure_error": 0
+        },
+        "reading_order": {
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 119,
+          "predicted_blocks": 101,
+          "matched_regions": 74,
+          "iou_sum": 53.32660229597879,
+          "out_of_bounds": 0,
+          "checked_boxes": 101
+        },
+        "performance": {
+          "provider_calls": 2,
+          "escalation_count": 1,
+          "api_cost": null,
+          "cost_known": false,
+          "unknown_cost_attempts": 2,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": false,
+      "has_table_structure_reference": false,
+      "has_formula_reference": false,
+      "has_formula_latex_reference": false,
+      "has_reading_order_reference": false
+    }
+  }
+}

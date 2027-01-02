@@ -125,8 +125,44 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--result-dir", type=Path, default=Path("benchmark-results"))
     parser.add_argument("--expected-count", type=int, default=20)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--v12",
+        action="store_true",
+        help="run the V1.2 four-mode benchmark against supplied ground-truth directories",
+    )
+    parser.add_argument(
+        "--modes",
+        default="native_only,paddle_only,mineru_only,smart_routing",
+        help="comma separated V1.2 benchmark modes",
+    )
     args = parser.parse_args(argv)
     try:
+        if args.v12:
+            from .benchmark_v12 import MODES, run_benchmark
+
+            modes = [mode.strip() for mode in args.modes.split(",") if mode.strip()]
+            unknown = [mode for mode in modes if mode not in MODES]
+            if unknown:
+                raise ValueError(f"Unsupported modes: {', '.join(unknown)}")
+            report = run_benchmark(
+                args.manifest,
+                args.result_dir,
+                modes=modes,
+                resume=args.resume,
+            )
+            print(
+                json.dumps(
+                    {
+                        "benchmark_version": report["benchmark_version"],
+                        "sample_count": report["sample_count"],
+                        "modes": report["modes"],
+                        "report": str(args.result_dir / "report.json"),
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            return 0
         result = run_manifest(
             args.manifest,
             args.result_dir,

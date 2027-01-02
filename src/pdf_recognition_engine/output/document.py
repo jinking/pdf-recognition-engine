@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
-from . import __version__
-from .preflight import FEATURE_VERSION
-from .routing import ROUTING_RULES_VERSION
-from .version import SCHEMA_VERSION
+from .. import __version__
+from ..preflight import FEATURE_VERSION
+from ..routing import ROUTING_RULES_VERSION
+from ..version import SCHEMA_VERSION
 
 DEFAULT_SCHEMA_VERSION = SCHEMA_VERSION
 
@@ -104,6 +105,36 @@ def build_document_json(
     passed_count = sum(1 for page in pages if page.get("status") == "completed" and not page["quality"]["needs_review"])
     review_count = sum(1 for page in pages if page["quality"]["needs_review"])
     quality_status = "pass" if failed_count == 0 and review_count == 0 else ("fail" if failed_count == len(pages) else "partial")
+    reports = [
+        page.get("quality_report")
+        for page in pages
+        if isinstance(page.get("quality_report"), dict)
+    ]
+    action_counts = Counter(str(report.get("recommended_action") or "unknown") for report in reports)
+    quality_policy_version = next(
+        (
+            report.get("quality_policy_version")
+            for report in reports
+            if report.get("quality_policy_version")
+        ),
+        None,
+    )
+    hard_failure_pages = sum(1 for report in reports if report.get("hard_failures"))
+    quality_summary = {
+        "status": quality_status,
+        "pages_passed": passed_count,
+        "pages_failed": failed_count,
+        "pages_needing_review": review_count,
+        "human_review_status": "pending" if review_count else "not_required",
+        "quality_policy_version": quality_policy_version,
+        "pages_by_recommended_action": {key: action_counts[key] for key in sorted(action_counts)},
+        "pages_with_hard_failures": hard_failure_pages,
+        "warnings": [
+            f"page {page['page_number']}: {warning}"
+            for page in pages
+            for warning in page["quality"]["warnings"]
+        ],
+    }
     return {
         "schema_version": schema_version,
         "document": {
@@ -126,16 +157,6 @@ def build_document_json(
             "providers": provider_versions,
             "pages": processing_pages,
         },
-        "quality_summary": {
-            "status": quality_status,
-            "pages_passed": passed_count,
-            "pages_failed": failed_count,
-            "pages_needing_review": review_count,
-            "warnings": [
-                f"page {page['page_number']}: {warning}"
-                for page in pages
-                for warning in page["quality"]["warnings"]
-            ],
-        },
+        "quality_summary": quality_summary,
         "assets": [normalize_asset(asset) for asset in (assets or [])],
     }

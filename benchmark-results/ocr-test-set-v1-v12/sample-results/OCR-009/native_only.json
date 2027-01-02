@@ -1,0 +1,244 @@
+{
+  "sample_id": "OCR-009",
+  "category": "rotated_layout",
+  "mode": "native_only",
+  "duration_seconds": 1.203856,
+  "error_type": null,
+  "ground_truth_status": "partial",
+  "engine": {
+    "document_id": "doc_d67ed4af24e3dd9e4eb0",
+    "document_status": "partial",
+    "page_count": 1,
+    "routes": {
+      "native_pdf": 1
+    },
+    "pages_completed": 0,
+    "pages_partial": 1,
+    "pages_failed": 0,
+    "provider_calls": 0,
+    "escalation_count": 0,
+    "pages_needing_review": 1,
+    "api_cost": 0.0,
+    "cost_known": true,
+    "unknown_cost_attempts": 0,
+    "pages": [
+      {
+        "page_number": 1,
+        "route": "native_pdf",
+        "status": "partial",
+        "quality_overall_status": "fail",
+        "recommended_action": "partial",
+        "needs_review": true,
+        "hard_failures": [
+          "text: No text or structural content was produced for a page expected to contain content",
+          "structure: Page has no content blocks"
+        ],
+        "warnings": [],
+        "escalation_count": 0,
+        "failure_types": {
+          "transport_or_service": 0,
+          "invalid_result": 0,
+          "quality_below_bar": 0
+        },
+        "provider_calls": 0
+      }
+    ]
+  },
+  "scoring": {
+    "sample_id": "OCR-009",
+    "ground_truth_status": "partial",
+    "ground_truth_coverage": "block-level annotations of the source page; polygons were rotated analytically (x, y) -> (src_h - y, x) and have NOT been re-verified against the rotated image",
+    "ground_truth_unavailable_reason": null,
+    "scoring_status": "scored",
+    "unavailable_reason": null,
+    "pages_scored": [
+      1
+    ],
+    "pages_unavailable": [],
+    "metrics": {
+      "text": {
+        "status": "measured",
+        "cer": 1.0,
+        "character_errors": 1984,
+        "reference_characters": 1984,
+        "text_completeness": 0.0,
+        "wer": 1.0,
+        "word_errors": 330,
+        "reference_words": 330,
+        "matched_reference_chars": 0,
+        "unavailable_reason": null
+      },
+      "numeric": {
+        "status": "measured",
+        "numeric_field_accuracy": 0.0,
+        "counts": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 1,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "unavailable_reason": null,
+        "date_accuracy": null,
+        "date_precision": null,
+        "amount_accuracy": null,
+        "amount_precision": null,
+        "identifier_accuracy": 0.0,
+        "identifier_precision": null
+      },
+      "table": {
+        "status": "not_available",
+        "row_count_accuracy": null,
+        "column_count_accuracy": null,
+        "cell_recognition_accuracy": null,
+        "cell_position_match_rate": null,
+        "structure_complete_rate": null,
+        "tables_expected": 0,
+        "tables_without_structure": 0,
+        "unavailable_reason": "Ground truth has no table annotations"
+      },
+      "formula": {
+        "status": "measured",
+        "exact_match_rate": 0.0,
+        "structure_error_rate": 0.0,
+        "formulas_expected": 24,
+        "formulas_with_latex": 12,
+        "formulas_matched": 0,
+        "formulas_exact": 0,
+        "formulas_structure_error": 0,
+        "unavailable_reason": null
+      },
+      "reading_order": {
+        "status": "not_available",
+        "standard_reading_order_match_rate": null,
+        "pairwise_order_accuracy": null,
+        "blocks_matched": 0,
+        "unavailable_reason": "Insufficient matched blocks to evaluate reading order"
+      },
+      "coordinate": {
+        "status": "measured",
+        "iou_threshold": 0.5,
+        "bbox_mean_iou": null,
+        "bbox_precision": 0.0,
+        "bbox_recall": 0.0,
+        "bbox_f1": 0.0,
+        "out_of_bounds_rate": 0.0,
+        "expected_regions": 38,
+        "predicted_blocks": 0,
+        "matched_regions": 0,
+        "iou_sum": 0.0,
+        "out_of_bounds_count": 0,
+        "checked_boxes": 0,
+        "unavailable_reason": null
+      },
+      "performance": {
+        "status": "measured",
+        "document_seconds": 1.203856,
+        "page_seconds": 1.203856,
+        "provider_calls": 0,
+        "escalation_count": 0,
+        "api_cost": 0.0,
+        "cost_known": true,
+        "unknown_cost_attempts": 0,
+        "cache_hits": 0,
+        "cache_hit_rate": 0.0,
+        "pages": 1
+      }
+    },
+    "page_results": [
+      {
+        "page_number": 1,
+        "text": {
+          "character_errors": 1984,
+          "reference_characters": 1984,
+          "matched_reference_chars": 0,
+          "word_errors": 330,
+          "reference_words": 330
+        },
+        "numeric": {
+          "date": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "amount": {
+            "gt_tokens": 0,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          },
+          "identifier": {
+            "gt_tokens": 1,
+            "pred_tokens": 0,
+            "matched_gt": 0,
+            "matched_pred": 0
+          }
+        },
+        "table": {
+          "tables_expected": 0,
+          "tables_without_structure": 0,
+          "scored_tables": 0,
+          "row_correct": 0,
+          "column_correct": 0,
+          "cells_expected": 0,
+          "cells_recognized": 0,
+          "positions_correct": 0,
+          "structure_complete": 0
+        },
+        "formula": {
+          "formulas_expected": 24,
+          "formulas_without_latex": 12,
+          "formulas_matched": 0,
+          "formulas_exact": 0,
+          "formulas_structure_error": 0
+        },
+        "reading_order": {
+          "blocks_matched": 0,
+          "pairs_expected": 0,
+          "pairs_concordant": 0,
+          "adjacent_expected": 0,
+          "adjacent_preserved": 0
+        },
+        "coordinate": {
+          "expected_regions": 38,
+          "predicted_blocks": 0,
+          "matched_regions": 0,
+          "iou_sum": 0,
+          "out_of_bounds": 0,
+          "checked_boxes": 0
+        },
+        "performance": {
+          "provider_calls": 0,
+          "escalation_count": 0,
+          "api_cost": 0.0,
+          "cost_known": true,
+          "unknown_cost_attempts": 0,
+          "cache_hit": 0,
+          "pages": 1
+        }
+      }
+    ],
+    "reference_flags": {
+      "has_text_reference": true,
+      "has_table_reference": false,
+      "has_table_structure_reference": false,
+      "has_formula_reference": true,
+      "has_formula_latex_reference": true,
+      "has_reading_order_reference": true
+    }
+  }
+}

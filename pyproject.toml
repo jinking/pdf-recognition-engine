@@ -34,6 +34,7 @@ packages = ["src/pdf_recognition_engine"]
 [tool.hatch.build.targets.wheel.force-include]
 "schemas/document.schema.json" = "pdf_recognition_engine/schemas/document.schema.json"
 "schemas/document.v1.1.schema.json" = "pdf_recognition_engine/schemas/document.v1.1.schema.json"
+"schemas/document.v1.2.schema.json" = "pdf_recognition_engine/schemas/document.v1.2.schema.json"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
